@@ -1,0 +1,562 @@
+# Interactions of outbound-shipping (STANDARD.md Part B): every call this
+# context MAKES and every event it consumes (subscriptions).
+#
+# Outbound rest / mcp / a2a interactions: NONE. Hard rule 6 (CLAUDE.md): no live
+# lookup into a sibling context; cutoffs, staging locations, dock appointments
+# and yard facts are event-fed local copies, and there is no HTTP/MCP/A2A client
+# in internal/adapters/outbound. The only invocation technology is event.publish,
+# through the transactional outbox drained by the cmd/api relay.
+# The MCP server (cmd/mcp) is read-only (tools loads_at_risk, missed_loads) and
+# raises no event; there is no A2A service.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  # --- ExpectPackage
+  - id: expect-package-publish-load-planned
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.LoadPlanned }
+    business:
+      capability: shipping.load-planning
+      process: load-planning
+      useCase: ExpectPackage
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.package.PackageManifested, actor: system }
+      purpose: Announce a new outbound load planned for a (site, cutoff, operating date, ship method) when its first manifested package arrives.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: expect-package-publish-load-planned-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.LoadPlanned }
+    business:
+      capability: shipping.load-planning
+      process: load-planning
+      useCase: ExpectPackage
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.package.PackageManifested, actor: system }
+      purpose: Analytics copy of LoadPlanned for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- BookAppointment
+  - id: book-appointment-publish-load-door-assigned
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.LoadDoorAssigned }
+    business:
+      capability: shipping.load-planning
+      process: door-assignment
+      useCase: BookAppointment
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked, actor: system }
+      purpose: Announce the door an OUTBOUND dock appointment assigned to the open load of its cutoff.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: book-appointment-publish-load-door-assigned-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.LoadDoorAssigned }
+    business:
+      capability: shipping.load-planning
+      process: door-assignment
+      useCase: BookAppointment
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked, actor: system }
+      purpose: Analytics copy of LoadDoorAssigned for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- DockTrailer
+  - id: dock-trailer-publish-loading-started
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.LoadingStarted }
+    business:
+      capability: shipping.loading
+      process: load-execution
+      useCase: DockTrailer
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDocked, actor: system }
+      purpose: Announce that loading began at the load's door once the yard docked the trailer there.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: dock-trailer-publish-loading-started-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.LoadingStarted }
+    business:
+      capability: shipping.loading
+      process: load-execution
+      useCase: DockTrailer
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDocked, actor: system }
+      purpose: Analytics copy of LoadingStarted for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- StagePackage
+  - id: stage-package-publish-package-staged
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageStaged }
+    business:
+      capability: shipping.staging
+      process: package-staging
+      useCase: StagePackage
+      triggers:
+        - { kind: api, via: rest, ref: stagePackage, actor: human:dock-operator }
+      purpose: Announce that a manifested package was staged at a Staging location of its site.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: stage-package-publish-package-staged-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageStaged }
+    business:
+      capability: shipping.staging
+      process: package-staging
+      useCase: StagePackage
+      triggers:
+        - { kind: api, via: rest, ref: stagePackage, actor: human:dock-operator }
+      purpose: Analytics copy of PackageStaged for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- LoadPackage
+  - id: load-package-publish-package-loaded
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageLoaded }
+    business:
+      capability: shipping.loading
+      process: load-execution
+      useCase: LoadPackage
+      triggers:
+        - { kind: api, via: rest, ref: loadPackage, actor: human:dock-operator }
+      purpose: Announce that a package was loaded through its load's own door.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: load-package-publish-package-loaded-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageLoaded }
+    business:
+      capability: shipping.loading
+      process: load-execution
+      useCase: LoadPackage
+      triggers:
+        - { kind: api, via: rest, ref: loadPackage, actor: human:dock-operator }
+      purpose: Analytics copy of PackageLoaded for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- UnloadPackage
+  - id: unload-package-publish-package-unloaded
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageUnloaded }
+    business:
+      capability: shipping.loading
+      process: load-execution
+      useCase: UnloadPackage
+      triggers:
+        - { kind: api, via: rest, ref: unloadPackage, actor: human:dock-operator }
+      purpose: Announce that a loaded package came back off the load before ship-confirm, with the operator's reason.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: unload-package-publish-package-unloaded-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageUnloaded }
+    business:
+      capability: shipping.loading
+      process: load-execution
+      useCase: UnloadPackage
+      triggers:
+        - { kind: api, via: rest, ref: unloadPackage, actor: human:dock-operator }
+      purpose: Analytics copy of PackageUnloaded for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CloseLoad
+  - id: close-load-publish-load-closed
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.LoadClosed }
+    business:
+      capability: shipping.loading
+      process: load-closing
+      useCase: CloseLoad
+      triggers:
+        - { kind: api, via: rest, ref: closeLoad, actor: human:load-supervisor }
+      purpose: Announce that every package of the load is loaded or short-shipped and the load is closed.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: close-load-publish-load-closed-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.LoadClosed }
+    business:
+      capability: shipping.loading
+      process: load-closing
+      useCase: CloseLoad
+      triggers:
+        - { kind: api, via: rest, ref: closeLoad, actor: human:load-supervisor }
+      purpose: Analytics copy of LoadClosed for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ReopenLoad
+  - id: reopen-load-publish-load-reopened
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.LoadReopened }
+    business:
+      capability: shipping.loading
+      process: load-closing
+      useCase: ReopenLoad
+      triggers:
+        - { kind: api, via: rest, ref: reopenLoad, actor: human:load-supervisor }
+      purpose: Announce that a closed load went back to LOADING so the door work can resume.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reopen-load-publish-load-reopened-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.LoadReopened }
+    business:
+      capability: shipping.loading
+      process: load-closing
+      useCase: ReopenLoad
+      triggers:
+        - { kind: api, via: rest, ref: reopenLoad, actor: human:load-supervisor }
+      purpose: Analytics copy of LoadReopened for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CancelLoad
+  - id: cancel-load-publish-load-cancelled
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.LoadCancelled }
+    business:
+      capability: shipping.load-planning
+      process: load-planning
+      useCase: CancelLoad
+      triggers:
+        - { kind: api, via: rest, ref: cancelLoad, actor: human:load-supervisor }
+      purpose: Announce that a planned load with no packages assigned was cancelled.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: cancel-load-publish-load-cancelled-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.LoadCancelled }
+    business:
+      capability: shipping.load-planning
+      process: load-planning
+      useCase: CancelLoad
+      triggers:
+        - { kind: api, via: rest, ref: cancelLoad, actor: human:load-supervisor }
+      purpose: Analytics copy of LoadCancelled for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- OnDeparture
+  - id: on-departure-publish-shipment-confirmed
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed }
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Tell the fleet the closed load actually left on its trailer, with the seal and the shipped orders (ADR 0002).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-shipment-confirmed-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed }
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Analytics copy of ShipmentConfirmed for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-bill-of-lading-issued
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingIssued }
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Announce the bill of lading issued with the ship confirmation, certifying the seal the yard recorded.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-bill-of-lading-issued-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingIssued }
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Analytics copy of BillOfLadingIssued for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-package-missed-load
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageMissedLoad }
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Announce each package not loaded when the trailer departed while the load was still LOADING (FlagDepartureWithoutClose).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-package-missed-load-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageMissedLoad }
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Analytics copy of PackageMissedLoad for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- SweepMissedLoads
+  - id: sweep-missed-loads-publish-package-missed-load
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageMissedLoad }
+    business:
+      capability: shipping.missed-load-detection
+      process: missed-load-sweep
+      useCase: SweepMissedLoads
+      triggers:
+        - { kind: api, via: rest, ref: runMissedLoadSweep, actor: agent:cutoff-scheduler }
+      purpose: Announce, once per package, that an EXPECTED or STAGED package missed the cutoff of its open load.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sweep-missed-loads-publish-package-missed-load-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.shippingpackage.PackageMissedLoad }
+    business:
+      capability: shipping.missed-load-detection
+      process: missed-load-sweep
+      useCase: SweepMissedLoads
+      triggers:
+        - { kind: api, via: rest, ref: runMissedLoadSweep, actor: agent:cutoff-scheduler }
+      purpose: Analytics copy of PackageMissedLoad for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- VoidBillOfLading
+  - id: void-bill-of-lading-publish-bill-of-lading-voided
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingVoided }
+    business:
+      capability: shipping.bill-of-lading
+      process: bill-of-lading-void
+      useCase: VoidBillOfLading
+      triggers:
+        - { kind: api, via: rest, ref: voidBillOfLading, actor: human:load-supervisor }
+      purpose: Announce that an issued bill of lading was voided with a reason; the shipment itself is not undone.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: void-bill-of-lading-publish-bill-of-lading-voided-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingVoided }
+    business:
+      capability: shipping.bill-of-lading
+      process: bill-of-lading-void
+      useCase: VoidBillOfLading
+      triggers:
+        - { kind: api, via: rest, ref: voidBillOfLading, actor: human:load-supervisor }
+      purpose: Analytics copy of BillOfLadingVoided for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+subscriptions:
+  - id: consume-fulfillment-execution-package-events
+    operation:
+      asset: fulfillment-execution/asyncapi
+      id: consumeFulfillmentIntegrationEvents
+      consumerOperation: consumeFulfillmentPackageEvents
+      event:
+        channel: warehouse.fulfillment.events
+        types:
+          - com.warehouse.wes.fulfillment-execution.package.PackageManifested
+          - com.warehouse.wes.fulfillment-execution.package.PackageDiverted
+    business:
+      capability: shipping.load-planning
+      process: load-planning
+      useCases: [ExpectPackage, DivertPackage]
+      purpose: Plan the load of the manifested package's cutoff and record the package as EXPECTED on it; short-ship a diverted package with reason DIVERTED.
+  - id: consume-process-path-management-cpt-schedule-changed
+    operation:
+      asset: process-path-management/asyncapi
+      id: publishProcessPathEvents
+      consumerOperation: consumeCptSchedule
+      event:
+        channel: warehouse.process-path-management.events
+        types:
+          - com.warehouse.wes.process-path-management.cptschedule.CPTScheduleChanged
+    business:
+      capability: shipping.load-planning
+      process: cutoff-schedule-sync
+      useCases: [ApplyCptSchedule]
+      purpose: Keep the local copy of each site's cutoff (CPT) schedule that the load planner resolves a manifest's cutoff against.
+  - id: consume-facility-layout-staging-locations
+    operation:
+      asset: facility-layout/asyncapi
+      id: onFacilityEvent
+      consumerOperation: consumeFacilityLayout
+      event:
+        channel: warehouse.facility.events
+        types:
+          - com.warehouse.wms.facility-layout.zone.ZoneRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered
+    business:
+      capability: shipping.staging
+      process: staging-location-sync
+      useCases: [ApplyLayout]
+      purpose: Keep the local copy of zones and locations so a package stages only at a Staging location of its own site.
+  - id: consume-dock-scheduling-dock-appointment-booked
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      consumerOperation: consumeDockAppointments
+      event:
+        channel: warehouse.dock-scheduling.events
+        types:
+          - com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked
+    business:
+      capability: shipping.load-planning
+      process: door-assignment
+      useCases: [BookAppointment]
+      purpose: Assign the door of an OUTBOUND dock appointment naming a cpt to the open load of that cutoff.
+  - id: consume-yard-management-trailer-events
+    operation:
+      asset: yard-management/asyncapi
+      id: publishYardManagementEvents
+      consumerOperation: consumeYardTrailerEvents
+      event:
+        channel: warehouse.yard-management.events
+        types:
+          - com.warehouse.wms.yard-management.trailer.TrailerDocked
+          - com.warehouse.wms.yard-management.trailer.DoorWorkCompleted
+          - com.warehouse.wms.yard-management.trailer.TrailerDeparted
+    business:
+      capability: shipping.ship-confirm
+      process: ship-confirm-on-departure
+      useCases: [DockTrailer, RecordDoorWork, OnDeparture]
+      purpose: Attach the docked trailer and start loading, record door-work completion, and confirm the shipment (or flag missed packages) on the trailer's physical departure.
