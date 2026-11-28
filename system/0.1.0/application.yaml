@@ -1,0 +1,39 @@
+# outbound-shipping 0.1.0 (v0.1.0, 857edfd) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: outbound-shipping
+  name: Outbound Shipping
+  kind: bounded-context
+  version: 0.1.0
+  description: Outbound Shipping — gets every manifested package onto the right load before its cutoff,
+    proves what left on which trailer (bill of lading) and tells the fleet an order has shipped; publishes
+    Load, Package and BillOfLading facts on warehouse.outbound-shipping.events
+  repository: https://github.com/IQVO/outbound-shipping
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wms
+  name: WMS
+  summary: 'Warehouse Management System: what is held where, in what state, and how it gets in.'
+boundedContext:
+  id: outbound-shipping
+  name: Outbound Shipping
+  classification: Supporting
+  tier: WMS
+  purpose: 'Gets every manifested package onto the right load before its cutoff, proves what left on which
+    trailer, and tells the fleet that an order has actually shipped: staging, the outbound load, ship-confirm
+    on the trailer''s physical departure, and the bill of lading.'
+  publishes:
+  - warehouse.outbound-shipping.analytics
+  - warehouse.outbound-shipping.events
+tags:
+- outboundload
+- shippingpackage
+- bills-of-lading
+- package
+- load
+- sweep
+- report
+assets: system-assets.yaml
+interactions: interactions.yaml
