@@ -53,9 +53,13 @@ func NewServer(deps Deps) *mcp.Server {
 
 // Handler returns the Streamable HTTP handler for the MCP server.
 func Handler(server *mcp.Server) http.Handler {
-	// Stateless (Agentic Standard v2, AS-4): no Mcp-Session-Id is issued.
-	// Every tool is a single request over the read models.
-	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
-		return server
-	}, nil)
+	// Stateless (Agentic Standard v2, AS-4): no Mcp-Session-Id is issued, so
+	// the server also answers the 2026-07-28 revision's per-request
+	// handshake (server/discover) while legacy initialize clients keep
+	// working. Every tool is a single request over the read models; nothing
+	// here relies on cross-call session state.
+	return mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Stateless: true},
+	)
 }
