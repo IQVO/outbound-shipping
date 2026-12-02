@@ -48,3 +48,11 @@ mcp:
       - name: agent-router
         namespace: envoy-gateway-system
         sectionName: http
+a2a:
+  enabled: true
+  route:
+    enabled: true
+    parentRefs:
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http

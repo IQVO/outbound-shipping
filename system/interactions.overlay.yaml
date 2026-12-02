@@ -6,8 +6,9 @@
 # and yard facts are event-fed local copies, and there is no HTTP/MCP/A2A client
 # in internal/adapters/outbound. The only invocation technology is event.publish,
 # through the transactional outbox drained by the cmd/api relay.
-# The MCP server (cmd/mcp) is read-only (tools loads_at_risk, missed_loads) and
-# raises no event; there is no A2A service.
+# The MCP server (cmd/mcp) is read-only (tools loads_at_risk, missed_loads,
+# get_load, list_loads, get_bill_of_lading) and raises no event; the A2A agent
+# (cmd/a2a, ADR 0013) is read-only too, serves two L1 skills and calls no peer.
 apiVersion: warehouse/interactions/v1
 application: ../application.yaml
 

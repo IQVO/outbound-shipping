@@ -43,14 +43,16 @@ Checked after the apply (read 2026-11-13):
 
 ## Helm chart
 
-`charts/outbound-shipping/` is modelled on the sibling charts (dock-scheduling, returns-processing) and renders only what this service has. There is no analytics projector or reports Deployment, no sweep CronJob, no A2A server, no frontend and no separate relay Deployment: the relay and the projector's consumer run inside `cmd/api`.
+`charts/outbound-shipping/` is modelled on the sibling charts (dock-scheduling, returns-processing) and renders only what this service has. There is no analytics projector or reports Deployment, no sweep CronJob, no frontend and no separate relay Deployment: the relay and the projector's consumer run inside `cmd/api`.
 
 | Component | Rendered | What |
 |---|---|---|
 | `api` | always | `Deployment` (runs the image `ENTRYPOINT ./api`, probes `/healthz` and `/readyz`), `Service` `ClusterIP` port 80 to 8080, `ConfigMap` mounted with `envFrom`, `ServiceAccount`, and a `Secret` only when `database.url` is set. |
 | `mcp` | `mcp.enabled` (default `false`) | `Deployment` (`command: ["/app/mcp"]`, `MCP_ADDR` `:8090`, all probes `/healthz`: `cmd/mcp` has no `/readyz`) and `Service` on port 8090. It reads no Kafka variable. |
+| `a2a` | `a2a.enabled` (default `false`) | `Deployment` (`command: ["/app/a2a"]`, `A2A_ADDR` `:8093`, `A2A_AGENT_URL` defaulting to the Service's in-cluster DNS name, all probes `/healthz`) and `Service` on port 8093. Read-only ([ADR 0013](/docs/adr/0013-agent-surfaces)): it reads no Kafka, consumer-group or outbox variable. |
 | api route | `gatewayApi.enabled` (default `false`) | `HTTPRoute` `/api/outbound-shipping`, prefix stripped to `/`. |
-| mcp route | `mcp.route.enabled` (default `false`, needs `mcp.enabled`) | `HTTPRoute` `/api/mcp/outbound-shipping`, prefix rewritten to `/mcp`. |
+| mcp route | `mcp.route.enabled` (default `false`, needs `mcp.enabled`) | `HTTPRoute` `/api/mcp/outbound-shipping`, prefix rewritten to `/mcp`, on the Agent Router (no `konghq.com` annotation; the parentRefs come from the platform anchor `mcp.route.parentRefs`). |
+| a2a route | `a2a.route.enabled` (default `false`, needs `a2a.enabled`) | `HTTPRoute` `/api/a2a/outbound-shipping`, prefix rewritten to `/`, on the Agent Router (no `konghq.com` annotation; the parentRefs come from the platform anchor `a2a.route.parentRefs`, never from `gatewayApi.parentRefs`). |
 | Kong plugins | `kongPlugins.cors`, `.prometheus`, `.opentelemetry` (each default `false`) | `KongPlugin` objects attached to the routes. There is **no auth plugin**: the fleet is unauthenticated. |
 
 Values that matter (all keys of `charts/outbound-shipping/values.yaml`):
@@ -61,17 +63,17 @@ Values that matter (all keys of `charts/outbound-shipping/values.yaml`):
 | `database.migrationsExistingSecretKey` (default `MIGRATIONS_DATABASE_URL`) | `MIGRATIONS_DATABASE_URL` | Optional `secretKeyRef` into the same Secret; the binaries fall back to `DATABASE_URL`. |
 | `kafka.brokers` | `KAFKA_BROKERS` | Required (comma-separated); `api` only. |
 | `config.fulfillmentConsumerGroup`, `dockConsumerGroup`, `yardConsumerGroup`, `cptConsumerGroup`, `layoutConsumerGroup`, `analyticsConsumerGroup` | the six `*_CONSUMER_GROUP` variables | Default to `outbound-shipping-fulfillment`, `-dock`, `-yard`, `-cpt`, `-layout`, `-analytics`. The render fails when one is empty. Do not change them on a running release: a new id replays its topic from the earliest offset. |
-| `config.addr`, `config.logLevel` | `ADDR`, `LOG_LEVEL` | Defaults `:8080` and `info`. `mcp.httpAddr` sets `MCP_ADDR` (`:8090`). |
+| `config.addr`, `config.logLevel` | `ADDR`, `LOG_LEVEL` | Defaults `:8080` and `info`. `mcp.httpAddr` sets `MCP_ADDR` (`:8090`) and `a2a.httpAddr` sets `A2A_ADDR` (`:8093`); `a2a.agentUrl` sets `A2A_AGENT_URL` (empty = the Service's in-cluster DNS name). |
 | `config.outboxIntervalMs`, `outboxBatch`, `outboxMaxAttempts` | `OUTBOX_INTERVAL_MS`, `OUTBOX_BATCH`, `OUTBOX_MAX_ATTEMPTS` | Empty by default: not rendered, the binary defaults (250 ms, 100, 20) apply. |
-| `otel.enabled`, `otel.endpoint`, `otel.serviceName` | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Rendered for the api and the mcp Deployment while `otel.enabled` (default `true`); the mcp `service.name` is `otel.serviceName` plus `-mcp`. The render fails when enabled with an empty endpoint or name. |
-| `environment`, `serviceVersion` | `ENVIRONMENT`, `SERVICE_VERSION` | Always rendered for both Deployments. `environment` defaults to `local`; an empty `serviceVersion` falls back to `image.tag`, then the chart `appVersion`. |
+| `otel.enabled`, `otel.endpoint`, `otel.serviceName` | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Rendered for the api, the mcp and the a2a Deployment while `otel.enabled` (default `true`); the mcp and a2a `service.name` are `otel.serviceName` plus `-mcp` and `-a2a`. The render fails when enabled with an empty endpoint or name. |
+| `environment`, `serviceVersion` | `ENVIRONMENT`, `SERVICE_VERSION` | Always rendered for every Deployment. `environment` defaults to `local`; an empty `serviceVersion` falls back to `image.tag`, then the chart `appVersion`. |
 | `image.repository`, `image.tag` | none | Set by the platform (Terraform `valuesObject`); the chart default is `warehouse/outbound-shipping:local`. |
 
 **What warehouse-infra sets** (`helm-values/outbound-shipping.yaml`): `replicaCount: 1`; the six consumer groups at the chart defaults; `database.existingSecret: outbound-shipping-db` with `DATABASE_URL` and `MIGRATIONS_DATABASE_URL` keys; `gatewayApi.enabled: true` on `/api/outbound-shipping` (prefix stripped; the parent gateway comes from the platform values); `kongPlugins.cors`, `.prometheus` and `.opentelemetry` all enabled; `mcp.enabled: false` with `mcp.route.enabled: true` and path `/api/mcp/outbound-shipping`, which renders only once the MCP server is switched on; `image.repository: warehouse/outbound-shipping`, with the tag taken from the pin in `terraform/targets/k3s.images.yaml`. The brokers, CORS origin and OTLP endpoint come from the platform values. `extraEnv` is empty. Its header comment still says the image is not pinned; the pin is in `k3s.images.yaml` on the same branch.
 
-`extraEnv` and `mcp.extraEnv` refuse the four chart-owned telemetry names (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `SERVICE_VERSION`, `ENVIRONMENT`); see [Observability](/docs/operations/observability) for what the signals are. `chart-tests` fails if the chart renders a variable the Go code does not read, or misses one it does, and if the env table of [Configuration](/docs/operations/configuration) and the variables the Go code reads differ.
+`extraEnv`, `mcp.extraEnv` and `a2a.extraEnv` refuse the four chart-owned telemetry names (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `SERVICE_VERSION`, `ENVIRONMENT`); see [Observability](/docs/operations/observability) for what the signals are. `chart-tests` fails if the chart renders a variable the Go code does not read, or misses one it does, and if the env table of [Configuration](/docs/operations/configuration) and the variables the Go code reads differ.
 
-**How migrations run.** There is no migration Job. `cmd/api` and `cmd/mcp` both run the embedded `golang-migrate` migrations on every start (idempotent, advisory-locked). With a pooler in front of Postgres put a direct DSN under `MIGRATIONS_DATABASE_URL` in the Secret. The running pod migrated a real database at boot: it has been `1/1` Ready since the apply of 2026-11-12, and a failed migration aborts boot.
+**How migrations run.** There is no migration Job. `cmd/api`, `cmd/mcp` and `cmd/a2a` all run the embedded `golang-migrate` migrations on every start (idempotent, advisory-locked). With a pooler in front of Postgres put a direct DSN under `MIGRATIONS_DATABASE_URL` in the Secret. The running pod migrated a real database at boot: it has been `1/1` Ready since the apply of 2026-11-12, and a failed migration aborts boot.
 
 Local checks (no cluster needed): `helm lint charts/outbound-shipping -f charts/outbound-shipping/ci/default-values.yaml` (and `ci/all-components-values.yaml`), `bash charts/outbound-shipping/tests/render_test.sh` and `python3 charts/outbound-shipping/tests/test_service_selectors.py`.
 

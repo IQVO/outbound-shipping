@@ -7,9 +7,9 @@ description: "Every environment variable each outbound-shipping binary reads, wi
 
 # Configuration
 
-Two binaries ship from this repository: `cmd/api` (REST, the six Kafka consumers and the outbox relay in one process) and `cmd/mcp` (read-only MCP server). Each reads its own environment; there is no config file and no in-memory or log-sink mode. A missing required variable is a boot error that names the variable, and `cmd/api` reports every missing variable in one message.
+Three binaries ship from this repository: `cmd/api` (REST, the six Kafka consumers and the outbox relay in one process), `cmd/mcp` (read-only MCP server) and `cmd/a2a` (read-only A2A agent). Each reads its own environment; there is no config file and no in-memory or log-sink mode. A missing required variable is a boot error that names the variable, and `cmd/api` reports every missing variable in one message.
 
-Source: `cmd/api/config.go` (`loadConfig`, `groupVars`), `cmd/api/main.go`, `cmd/mcp/main.go`, `cmd/mcp/telemetry.go`, `internal/adapters/outbound/telemetry/telemetry.go` (`ENVIRONMENT`), `internal/adapters/outbound/postgres/migrate.go` (`MigrationsURL`).
+Source: `cmd/api/config.go` (`loadConfig`, `groupVars`), `cmd/api/main.go`, `cmd/mcp/main.go`, `cmd/mcp/telemetry.go`, `cmd/a2a/main.go`, `cmd/a2a/telemetry.go`, `internal/adapters/outbound/telemetry/telemetry.go` (`ENVIRONMENT`), `internal/adapters/outbound/postgres/migrate.go` (`MigrationsURL`).
 
 Integer variables of `cmd/api` are read with one rule: a value that is not a number, or is below the variable's minimum, is **silently replaced by the default** (no warning is logged). The minimum is 1 for `OUTBOX_INTERVAL_MS` and `OUTBOX_BATCH` (so `0` and negative values mean the default there) and 0 for `OUTBOX_MAX_ATTEMPTS`, where an explicit `0` means **unlimited** (fleet convention) and only negative or non-numeric values fall back to the default.
 
@@ -55,9 +55,25 @@ The code defaults of the relay package itself (`DefaultInterval` 1 s, `DefaultMa
 | `SERVICE_VERSION` | `dev` | no | Same as `cmd/api`. |
 | `ENVIRONMENT` | `local` | no | Same as `cmd/api`. |
 
+## cmd/a2a (A2A agent, JSON-RPC over HTTP)
+
+`cmd/a2a` is read-only (ADR 0013). It reads Postgres only, builds no write use case, starts no relay and no consumer and never dials Kafka, so it needs no broker, consumer-group or outbox variable. Both required variables are checked before telemetry, any connection and the listener, so a misconfigured pod fails at once and names the variable.
+
+| Variable | Default | Required | Meaning |
+|---|---|---|---|
+| `DATABASE_URL` | none | yes | Postgres DSN. Without it the binary exits at boot with `DATABASE_URL is required`. |
+| `A2A_AGENT_URL` | none | yes | Absolute `http(s)` URL the Agent Card advertises as the JSON-RPC endpoint, for example `http://outbound-shipping-a2a.warehouse-systems.svc.cluster.local:8093/`. A missing, relative, scheme-less or hostless value refuses to boot (the chart defaults it to the Service's in-cluster DNS name). |
+| `MIGRATIONS_DATABASE_URL` | value of `DATABASE_URL` | no | Direct DSN for the boot migrations, as for `cmd/mcp`. |
+| `A2A_ADDR` | `:8093` | no | Listen address of the A2A agent. |
+| `LOG_LEVEL` | `info` | no | Same values as `cmd/api`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | none | no | Same as `cmd/api`: OTLP/gRPC Collector endpoint; empty = telemetry off. |
+| `OTEL_SERVICE_NAME` | `outbound-shipping-a2a` | no | `service.name` of every exported span and metric. The default differs from `cmd/api`'s and `cmd/mcp`'s so the three binaries never share a metric series. |
+| `SERVICE_VERSION` | `dev` | no | Same as `cmd/api`; also the Agent Card's `version`. |
+| `ENVIRONMENT` | `local` | no | Same as `cmd/api`. |
+
 ## In the cluster: the Helm chart and warehouse-infra
 
-The chart `charts/outbound-shipping/` renders each variable above from a dedicated value (the mapping is in the [runbook](/docs/operations/runbook#helm-chart)), and warehouse-infra's `helm-values/outbound-shipping.yaml` sets them for the k3s cluster: the six consumer group ids at the chart defaults, the database Secret `outbound-shipping-db` (`DATABASE_URL` and `MIGRATIONS_DATABASE_URL`), one `api` replica and the MCP server **off**. The brokers come from the platform values and the image tag from the pin in `terraform/targets/k3s.images.yaml`. These values are live: the one `api` replica running on k3s since 2026-11-12 reads them, its image `857edfd-arm64` taken from that pin (see [Deployment status](/docs/operations/runbook#deployment-status-applied-to-k3s-running-v010)).
+The chart `charts/outbound-shipping/` renders each variable above from a dedicated value (the mapping is in the [runbook](/docs/operations/runbook#helm-chart)), and warehouse-infra's `helm-values/outbound-shipping.yaml` sets them for the k3s cluster: the six consumer group ids at the chart defaults, the database Secret `outbound-shipping-db` (`DATABASE_URL` and `MIGRATIONS_DATABASE_URL`), one `api` replica and the MCP server **off** (the A2A agent, `a2a.enabled`, is off in the chart and is not set there yet: its parentRefs come from the platform anchor `a2a.route.parentRefs`). The brokers come from the platform values and the image tag from the pin in `terraform/targets/k3s.images.yaml`. These values are live: the one `api` replica running on k3s since 2026-11-12 reads them, its image `857edfd-arm64` taken from that pin (see [Deployment status](/docs/operations/runbook#deployment-status-applied-to-k3s-running-v010)).
 
 ## What is not configurable
 

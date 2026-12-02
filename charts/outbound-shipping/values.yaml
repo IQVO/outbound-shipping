@@ -1,15 +1,18 @@
 # Default values for outbound-shipping.
 #
 # Components this chart renders (and ONLY these; the service has no analytics
-# projector/reports binary, no sweep binary, no A2A server, no frontend and no
-# separate relay):
+# projector/reports binary, no sweep binary, no frontend and no separate relay):
 #   api  cmd/api, always rendered: REST on ADDR (default :8080), the outbox
 #        relay and the six Kafka consumers, all in ONE process. /app/api is
 #        the image ENTRYPOINT (./api), so the Deployment sets no `command`.
 #   mcp  cmd/mcp, off by default: read-only MCP server (Streamable HTTP) on
 #        MCP_ADDR (default :8090), command /app/mcp. Starts no relay, no
 #        consumer and never dials Kafka.
-# The image built from the Dockerfile carries both binaries in /app.
+#   a2a  cmd/a2a, off by default: read-only A2A agent (JSON-RPC over HTTP, the
+#        Agent Card at /.well-known/agent-card.json) on A2A_ADDR (default
+#        :8093), command /app/a2a. Starts no relay, no consumer, builds no
+#        write use case and never dials Kafka (docs/adr/0013-agent-surfaces.md).
+# The image built from the Dockerfile carries all three binaries in /app.
 
 replicaCount: 1
 
@@ -111,14 +114,14 @@ serviceVersion: ""
 # OpenTelemetry traces + metrics, pushed over OTLP/gRPC to the fleet
 # Collector (the endpoint below is the in-cluster Collector Service of the
 # warehouse-infra cluster; host:port or a full URL). Rendered for EVERY
-# component that runs a binary: the api and, when enabled, mcp. Export is
+# component that runs a binary: the api and, when enabled, mcp and a2a. Export is
 # non-blocking, so a Collector that is down costs telemetry and nothing
 # else. otel.enabled=false renders no OTEL_* variable at all, and a binary
 # with no endpoint installs no SDK (internal/adapters/outbound/telemetry
-# Setup). serviceName is the api's service.name; the mcp Deployment appends
-# "-mcp" so the two never share a metric series. Chart-owned names
+# Setup). serviceName is the api's service.name; the mcp and a2a Deployments append
+# "-mcp" and "-a2a" so the three never share a metric series. Chart-owned names
 # (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION,
-# ENVIRONMENT) are refused in extraEnv and mcp.extraEnv.
+# ENVIRONMENT) are refused in extraEnv, mcp.extraEnv and a2a.extraEnv.
 otel:
   enabled: true
   endpoint: "otel-collector.observability.svc.cluster.local:4317"
@@ -265,6 +268,52 @@ mcp:
     path: "/api/mcp/outbound-shipping"
     # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
     # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
+    parentRefs:
+      - name: ""
+        namespace: ""
+        sectionName: "http"
+  extraEnv: []
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# --- A2A agent (cmd/a2a) ---
+# Read-only Agent2Agent server (JSON-RPC 2.0 over HTTP at / and /a2a, the Agent
+# Card at /.well-known/agent-card.json, GET /healthz), skills shipment_status and
+# cutoff_risk (both L1). DISABLED by default. Enabling it renders its own
+# Deployment + Service (component=a2a) over the same database, command /app/a2a.
+# Env names in templates/a2a-deployment.yaml match cmd/a2a/main.go: A2A_ADDR,
+# A2A_AGENT_URL, LOG_LEVEL, DATABASE_URL, MIGRATIONS_DATABASE_URL and the OTEL set.
+# READ-ONLY charter (docs/adr/0013-agent-surfaces.md): no Kafka, consumer-group or
+# outbox variable is rendered for it. It has no /readyz, so all three probes use
+# /healthz. No auth / API key: A2A servers are unauthenticated fleet-wide.
+a2a:
+  enabled: false
+  replicaCount: 1
+  httpAddr: ":8093"                  # A2A_ADDR (default :8093)
+  # A2A_AGENT_URL: the absolute http(s) URL the Agent Card advertises (the binary
+  # refuses to boot without it). Empty = this release's in-cluster Service DNS
+  # name, http://<release>-a2a.<namespace>.svc.cluster.local:<service.port>/.
+  agentUrl: ""
+  service:
+    type: ClusterIP
+    port: 8093
+    targetPort: 8093
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
+  # /api/a2a/outbound-shipping rewritten to /. Off by default; warehouse-infra
+  # turns it on and supplies the parentRefs from the platform anchor
+  # (helm-values/_platform.yaml a2a.route.parentRefs, the agent-router Gateway).
+  route:
+    enabled: false
+    path: "/api/a2a/outbound-shipping"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
     timeouts:
       request: "0s"
     parentRefs:

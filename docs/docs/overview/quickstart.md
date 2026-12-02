@@ -65,7 +65,7 @@ export DATABASE_URL='postgres://USER:PASSWORD@HOST:5432/outbound_shipping?sslmod
 go run ./cmd/mcp          # Streamable HTTP on :8090 (MCP_ADDR), also GET /healthz
 ```
 
-Its two tools and the load resource are described on [MCP tools](/docs/mcp/tools).
+Its five tools and the load resource are described on [MCP tools](/docs/mcp/tools).
 
 ## First calls
 

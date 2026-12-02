@@ -20,8 +20,15 @@ MCP server (Streamable HTTP, read-only, no auth):
   http://{{ include "outbound-shipping.mcpFullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.mcp.service.port }}/mcp
 {{- end }}
 
-Runtime: real Postgres and real Kafka only. cmd/api (and cmd/mcp) apply the
-embedded migrations on every start; there is no migration Job.
+{{- if .Values.a2a.enabled }}
+
+A2A agent (JSON-RPC over HTTP, read-only, no auth); Agent Card at
+/.well-known/agent-card.json:
+  {{ .Values.a2a.agentUrl | default (printf "http://%s.%s.svc.cluster.local:%v/" (include "outbound-shipping.a2aFullname" .) .Release.Namespace .Values.a2a.service.port) }}
+{{- end }}
+
+Runtime: real Postgres and real Kafka only. cmd/api (and cmd/mcp and cmd/a2a)
+apply the embedded migrations on every start; there is no migration Job.
 
 Load, Package and BillOfLading facts are relayed from the transactional outbox
 onto warehouse.outbound-shipping.events and warehouse.outbound-shipping.analytics
