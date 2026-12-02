@@ -67,7 +67,7 @@ The topics all of these ride were pre-created by that manual step before the fir
 
 ## Not integrated
 
-- **No A2A, no cross-context MCP or REST client.** The `cmd/mcp` server is for external agents (such as warehouse-ops-agent) to read; it does not call anyone.
+- **No cross-context MCP, A2A or REST client.** The `cmd/mcp` server and the read-only `cmd/a2a` agent ([ADR 0013](/docs/adr/0013-agent-surfaces)) are for external agents (such as warehouse-ops-agent) to read; neither calls anyone.
 - **No retail-network edge.** The retail network is reached only through network-fulfillment.
 - **No transportation system.** Carrier, SCAC and seal come from the dock appointment and the yard; nothing is rated or tendered here.
 - **No MCP route in the cluster.** warehouse-infra's values declare `/api/outbound-shipping` for REST and, with the MCP server switched on, `/api/mcp/outbound-shipping`; the MCP server is off, so only the REST route is rendered. It exists and answered 200 through the Kong gateway (read 2026-11-13) ([runbook](/docs/operations/runbook#deployment-status-applied-to-k3s-running-v010)).

@@ -42,5 +42,6 @@ COPY --from=build --chown=app:app /out/ ./
 USER 1000
 EXPOSE 8080
 # cmd/api is the service's main binary (HTTP on :8080). Additional cmd/*
-# binaries are run by the chart with `command: ["/app/<dirname>"]`.
+# binaries (/app/mcp on :8090, /app/a2a on :8093) are run by the chart with
+# `command: ["/app/<dirname>"]`.
 ENTRYPOINT ["./api"]

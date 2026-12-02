@@ -4,8 +4,8 @@
 // MCP over Streamable HTTP (and nothing else: no stdio, no SSE). It is a
 // second, independent deployable alongside cmd/api.
 //
-// The surface is READ-ONLY (fleet decision; loads_at_risk and missed_loads
-// are L1 read tools): no write use case is wired here at all, so this binary
+// The surface is READ-ONLY (fleet decision; loads_at_risk, missed_loads,
+// get_load, list_loads and get_bill_of_lading are L1 read tools): no write use case is wired here at all, so this binary
 // can never insert into the outbox (it builds no event sink, no unit of work
 // and no outbox repository). It never starts the outbox relay, never runs
 // the local-copy consumers and never dials Kafka: those run in cmd/api only.
