@@ -2,11 +2,13 @@
 # Chart render assertions for outbound-shipping: the real runtime (Postgres and
 # Kafka only, six consumer groups from values), every env var the cmd/*
 # binaries read is the env the chart renders (and nothing else), the optional
-# mcp component stays off the default render, and no component this service
-# does not have (projector, reports, sweep, a2a, frontend, relay) is rendered.
-# Every component that runs a binary (api, mcp) also renders the OpenTelemetry
-# variables (ENVIRONMENT, SERVICE_VERSION, OTEL_EXPORTER_OTLP_ENDPOINT,
-# OTEL_SERVICE_NAME); extraEnv refuses those chart-owned names.
+# mcp and a2a components stay off the default render (the a2a agent is read-only:
+# no Kafka, consumer-group or outbox variable ever reaches it), and no component
+# this service does not have (projector, reports, sweep, frontend, relay) is
+# rendered. Every component that runs a binary (api, mcp, a2a) also renders the
+# OpenTelemetry variables (ENVIRONMENT, SERVICE_VERSION,
+# OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME); extraEnv refuses those
+# chart-owned names.
 # Run: bash charts/outbound-shipping/tests/render_test.sh   (needs helm)
 set -euo pipefail
 
@@ -20,6 +22,7 @@ base=(--set database.url=postgres://u@example.invalid:5432/db
   --set kafka.brokers=kafka.example.invalid:9092)
 everything=("${base[@]}"
   --set mcp.enabled=true --set mcp.route.enabled=true --set gatewayApi.enabled=true
+  --set a2a.enabled=true --set a2a.route.enabled=true
   --set kongPlugins.cors.enabled=true --set kongPlugins.prometheus.enabled=true
   --set kongPlugins.opentelemetry.enabled=true
   --set config.outboxIntervalMs=500 --set config.outboxBatch=50
@@ -78,6 +81,7 @@ done
 render_all="$(render "${everything[@]}")"
 default_render="$(render "${base[@]}")"
 if grep -q -- '-mcp' <<<"$default_render"; then fail "an mcp resource rendered with default values (mcp.enabled is false)"; fi
+if grep -q -- '-a2a' <<<"$default_render"; then fail "an a2a resource rendered with default values (a2a.enabled is false)"; fi
 if grep -q 'kind: HTTPRoute' <<<"$default_render"; then fail "an HTTPRoute rendered with default values (gatewayApi.enabled is false)"; fi
 if render "${everything[@]}" --show-only templates/mcp-deployment.yaml | grep -q 'configMapRef:'; then
   fail "mcp-deployment.yaml must not mount the api ConfigMap"
@@ -102,16 +106,41 @@ grep -q 'replacePrefixMatch: /$' <<<"$api_route" || fail "the api route must str
 grep -q 'port: 80$' <<<"$api_route" || fail "the api route must target the api Service port 80"
 grep -q 'targetPort: http' <<<"$render_all" || fail "the api Service must target the named container port"
 
+# --- the a2a component (read-only agent, ADR 0013) -------------------------------
+if render "${everything[@]}" --show-only templates/a2a-deployment.yaml | grep -q 'configMapRef:'; then
+  fail "a2a-deployment.yaml must not mount the api ConfigMap"
+fi
+a2a_dep="$(render "${base[@]}" --set a2a.enabled=true --show-only templates/a2a-deployment.yaml)"
+grep -q 'command: \["/app/a2a"\]' <<<"$a2a_dep" || fail "the a2a Deployment must run /app/a2a"
+grep -A4 'name: DATABASE_URL$' <<<"$a2a_dep" | grep -q 'secretKeyRef:' || fail "the a2a DATABASE_URL must come from a Secret"
+grep -A5 'name: MIGRATIONS_DATABASE_URL$' <<<"$a2a_dep" | grep -q 'optional: true' || fail "the a2a MIGRATIONS_DATABASE_URL must be optional"
+[[ "$(env_value "$a2a_dep" A2A_ADDR)" == ":8093" ]] || fail "the a2a Deployment must set A2A_ADDR from a2a.httpAddr"
+[[ "$(env_value "$a2a_dep" A2A_AGENT_URL)" == "http://outbound-shipping-a2a.default.svc.cluster.local:8093/" ]] \
+  || fail "A2A_AGENT_URL must default to the in-cluster Service DNS name (absolute, with the port)"
+a2a_url="$(render "${base[@]}" --set a2a.enabled=true --set a2a.agentUrl=https://agents.example.test/a2a --show-only templates/a2a-deployment.yaml)"
+[[ "$(env_value "$a2a_url" A2A_AGENT_URL)" == "https://agents.example.test/a2a" ]] || fail "a2a.agentUrl must override A2A_AGENT_URL"
+for stray in KAFKA_BROKERS ADDR MCP_ADDR FULFILLMENT_CONSUMER_GROUP DOCK_CONSUMER_GROUP YARD_CONSUMER_GROUP CPT_CONSUMER_GROUP \
+  LAYOUT_CONSUMER_GROUP ANALYTICS_CONSUMER_GROUP OUTBOX_INTERVAL_MS OUTBOX_BATCH OUTBOX_MAX_ATTEMPTS EVENT_PUBLISHER; do
+  if grep -q "name: $stray\$" <<<"$a2a_dep"; then fail "the a2a Deployment must not render $stray (a read-only agent reads neither Kafka, consumers nor outbox knobs)"; fi
+done
+if grep -q 'path: /readyz' <<<"$a2a_dep"; then fail "cmd/a2a serves only /healthz: no /readyz probe"; fi
+a2a_route="$(render "${everything[@]}" --show-only templates/a2a-route.yaml)"
+grep -q 'value: /api/a2a/outbound-shipping' <<<"$a2a_route" || fail "the a2a route must match /api/a2a/outbound-shipping"
+grep -q 'replacePrefixMatch: /$' <<<"$a2a_route" || fail "the a2a route must rewrite the prefix to /"
+grep -q 'port: 8093' <<<"$a2a_route" || fail "the a2a route must target the a2a Service port 8093"
+if grep -q 'konghq.com' <<<"$a2a_route"; then fail "the a2a route is on the Agent Router: no konghq.com annotation"; fi
+if grep -q 'name: warehouse-gateway' <<<"$a2a_route"; then fail "the a2a route must not attach to the Kong Gateway"; fi
+
 # --- components this service does NOT have are never rendered -------------------
 for kind in CronJob Job HorizontalPodAutoscaler Ingress; do
   if grep -q "^kind: $kind\$" <<<"$render_all"; then fail "a $kind rendered: this chart has no such component"; fi
 done
-for absent in -relay -projector -reports -sweep -a2a -frontend; do
+for absent in -relay -projector -reports -sweep -frontend; do
   if grep -qE "^  name: .*$absent\$" <<<"$render_all"; then fail "a $absent resource rendered: outbound-shipping has no such binary"; fi
 done
-if grep -qE '/app/(relay|projector|reports|sweep|a2a)' <<<"$render_all"; then fail "the render runs a binary the image does not have"; fi
+if grep -qE '/app/(relay|projector|reports|sweep)' <<<"$render_all"; then fail "the render runs a binary the image does not have"; fi
 deployments="$(grep -c '^kind: Deployment$' <<<"$render_all")"
-[[ "$deployments" == 2 ]] || fail "expected exactly 2 Deployments (api, mcp), got $deployments"
+[[ "$deployments" == 3 ]] || fail "expected exactly 3 Deployments (api, mcp, a2a), got $deployments"
 
 # --- chart vs binary: every env var a cmd/* binary reads is rendered ------------
 # The authoritative list is what the Go code reads: Getenv/getenv/or/intOr
@@ -151,6 +180,7 @@ brokers=(--set kafka.brokers=k:9092)
 expect_refusal "no database source" "database.url or database.existingSecret" "${brokers[@]}"
 expect_refusal "no brokers" "kafka.brokers" "${db[@]}"
 expect_refusal "no database source with mcp enabled" "database.url or database.existingSecret" --set mcp.enabled=true "${brokers[@]}"
+expect_refusal "no database source with a2a enabled" "database.url or database.existingSecret" --set a2a.enabled=true "${brokers[@]}"
 for kv in fulfillmentConsumerGroup:FULFILLMENT dockConsumerGroup:DOCK yardConsumerGroup:YARD \
   cptConsumerGroup:CPT layoutConsumerGroup:LAYOUT analyticsConsumerGroup:ANALYTICS; do
   expect_refusal "an empty config.${kv%%:*}" "config.${kv%%:*}" "${db[@]}" "${brokers[@]}" --set "config.${kv%%:*}="
@@ -172,10 +202,11 @@ documented_vars="$(grep -oE '^\| `[A-Z][A-Z0-9_]+` \|' "$config_doc" | sed -E 's
 # ENVIRONMENT and SERVICE_VERSION always; OTEL_EXPORTER_OTLP_ENDPOINT and
 # OTEL_SERVICE_NAME while otel.enabled (the default). The mcp service.name
 # carries a -mcp suffix so the two Deployments never share a metric series.
-mcp_base=("${base[@]}" --set mcp.enabled=true)
+mcp_base=("${base[@]}" --set mcp.enabled=true --set a2a.enabled=true)
 api_otel="$(render "${base[@]}" --show-only templates/deployment.yaml)"
 mcp_otel="$(render "${mcp_base[@]}" --show-only templates/mcp-deployment.yaml)"
-for doc_name in api_otel mcp_otel; do
+a2a_otel="$(render "${mcp_base[@]}" --show-only templates/a2a-deployment.yaml)"
+for doc_name in api_otel mcp_otel a2a_otel; do
   doc="${!doc_name}"
   [[ "$(env_value "$doc" ENVIRONMENT)" == "local" ]] || fail "$doc_name: ENVIRONMENT must default to local"
   [[ "$(env_value "$doc" SERVICE_VERSION)" == "local" ]] || fail "$doc_name: SERVICE_VERSION must fall back to image.tag"
@@ -184,8 +215,9 @@ for doc_name in api_otel mcp_otel; do
 done
 [[ "$(env_value "$api_otel" OTEL_SERVICE_NAME)" == "outbound-shipping" ]] || fail "the api OTEL_SERVICE_NAME must be otel.serviceName"
 [[ "$(env_value "$mcp_otel" OTEL_SERVICE_NAME)" == "outbound-shipping-mcp" ]] || fail "the mcp OTEL_SERVICE_NAME must be otel.serviceName + -mcp"
+[[ "$(env_value "$a2a_otel" OTEL_SERVICE_NAME)" == "outbound-shipping-a2a" ]] || fail "the a2a OTEL_SERVICE_NAME must be otel.serviceName + -a2a"
 tuned_otel=(--set environment=staging --set serviceVersion=v9.9.9 --set otel.endpoint=collector.example:4317 --set otel.serviceName=svc)
-for template in deployment.yaml mcp-deployment.yaml; do
+for template in deployment.yaml mcp-deployment.yaml a2a-deployment.yaml; do
   doc="$(render "${mcp_base[@]}" "${tuned_otel[@]}" --show-only "templates/$template")"
   [[ "$(env_value "$doc" ENVIRONMENT)" == "staging" ]] || fail "$template: environment is not rendered into ENVIRONMENT"
   [[ "$(env_value "$doc" SERVICE_VERSION)" == "v9.9.9" ]] || fail "$template: serviceVersion is not rendered into SERVICE_VERSION"
@@ -193,11 +225,11 @@ for template in deployment.yaml mcp-deployment.yaml; do
 done
 appversion="$(awk -F'"' '/^appVersion:/ {print $2}' "$chart_dir/Chart.yaml")"
 [[ -n "$appversion" ]] || fail "could not read appVersion from Chart.yaml"
-for template in deployment.yaml mcp-deployment.yaml; do
+for template in deployment.yaml mcp-deployment.yaml a2a-deployment.yaml; do
   doc="$(render "${mcp_base[@]}" --set image.tag= --show-only "templates/$template")"
   [[ "$(env_value "$doc" SERVICE_VERSION)" == "$appversion" ]] || fail "$template: SERVICE_VERSION must fall back to the chart appVersion ($appversion) when image.tag is empty"
 done
-for template in deployment.yaml mcp-deployment.yaml; do
+for template in deployment.yaml mcp-deployment.yaml a2a-deployment.yaml; do
   doc="$(render "${mcp_base[@]}" --set otel.enabled=false --show-only "templates/$template")"
   if grep -q 'name: OTEL_' <<<"$doc"; then fail "$template: otel.enabled=false must render no OTEL_* variable"; fi
   grep -q 'name: ENVIRONMENT$' <<<"$doc" || fail "$template: ENVIRONMENT is rendered whether or not otel is enabled"
@@ -210,6 +242,8 @@ for owned in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIR
     --set "extraEnv[0].name=$owned" --set "extraEnv[0].value=x"
   expect_refusal "$owned in mcp.extraEnv" "mcp.extraEnv sets $owned" "${db[@]}" "${brokers[@]}" \
     --set "mcp.extraEnv[0].name=$owned" --set "mcp.extraEnv[0].value=x"
+  expect_refusal "$owned in a2a.extraEnv" "a2a.extraEnv sets $owned" "${db[@]}" "${brokers[@]}" \
+    --set "a2a.extraEnv[0].name=$owned" --set "a2a.extraEnv[0].value=x"
 done
 render "${base[@]}" --set 'extraEnv[0].name=SOME_OTHER_VAR' --set 'extraEnv[0].value=x' >/dev/null \
   || fail "an unrelated extraEnv entry must still render"

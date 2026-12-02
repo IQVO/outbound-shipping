@@ -50,8 +50,8 @@ It also keeps event-fed **local copies** of what it needs from neighbours (cutof
 |---|---|
 | REST | 13 routes plus `/healthz` and `/readyz` (`cmd/api`, `apis/openapi.yaml`) |
 | Events | publishes 13 types on `warehouse.outbound-shipping.events` and its analytics twin; consumes 9 types from 5 topics plus its own analytics stream ([events](/docs/api-reference/events)) |
-| MCP | read-only, 2 tools, 1 resource, 1 prompt (`cmd/mcp`, [tools](/docs/mcp/tools)) |
-| A2A | none: there is no `cmd/a2a` |
+| MCP | read-only, 5 tools, 1 resource, 1 prompt (`cmd/mcp`, [tools](/docs/mcp/tools)) |
+| A2A | read-only, 2 skills (`cmd/a2a`, [ADR 0013](/docs/adr/0013-agent-surfaces)) |
 
 REST and MCP are unauthenticated, like every service of the fleet.
 

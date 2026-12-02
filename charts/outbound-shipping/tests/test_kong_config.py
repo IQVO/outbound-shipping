@@ -97,6 +97,8 @@ def main() -> int:
                     target = f["urlRewrite"]["path"].get("replacePrefixMatch")
                     if name.endswith("-mcp") and target != "/mcp":
                         failures.append(f"MCP route {name} rewrites to {target!r}, expected '/mcp'")
+                    if name.endswith("-a2a") and target != "/":
+                        failures.append(f"A2A route {name} rewrites to {target!r}, expected '/'")
                     if name.endswith("-reports") and target != "/reports":
                         failures.append(f"reports route {name} rewrites to {target!r}, expected '/reports'")
 

@@ -2,7 +2,7 @@
 """Assert this chart's Service selectors isolate each component.
 
 Why this exists (fleet-wide): `app.kubernetes.io/name` + `instance` are
-identical on every pod a release creates (api, mcp). A Service that selects on
+identical on every pod a release creates (api, mcp, a2a). A Service that selects on
 those two alone selects ALL of them -- verified live in other fleet charts,
 where a Kong request for an api /healthz was answered by the wrong pod. Every
 Deployment here carries `app.kubernetes.io/component` in selector.matchLabels
@@ -10,7 +10,7 @@ and its pod labels, and every Service selects on it, so each Service selects
 EXACTLY ONE Deployment (and its targetPort resolves to a named container port
 that Deployment declares). It additionally checks each Deployment renders the
 env its binary reads and never the env of the sibling binary (the
-chart-vs-binary contract of cmd/api/config.go and cmd/mcp/main.go), with no
+chart-vs-binary contract of cmd/api/config.go, cmd/mcp/main.go and cmd/a2a/main.go), with no
 duplicates, and that the HTTPRoutes point at an existing Service port.
 
 Run: python3 charts/outbound-shipping/tests/test_service_selectors.py
@@ -35,6 +35,8 @@ BASE = [
 ENABLE_EVERYTHING = BASE + [
     "--set", "mcp.enabled=true",
     "--set", "mcp.route.enabled=true",
+    "--set", "a2a.enabled=true",
+    "--set", "a2a.route.enabled=true",
     "--set", "gatewayApi.enabled=true",
     "--set", "config.outboxIntervalMs=500",
     "--set", "config.outboxBatch=50",
@@ -44,14 +46,18 @@ ENABLE_EVERYTHING = BASE + [
 # Env each Deployment's binary actually reads. Everything else must NOT appear
 # on that Deployment.
 # OpenTelemetry (internal/adapters/outbound/telemetry, cmd/api/config.go,
-# cmd/mcp/telemetry.go): the chart renders these for EVERY component that runs
-# a binary.
+# cmd/mcp/telemetry.go, cmd/a2a/telemetry.go): the chart renders these for EVERY
+# component that runs a binary.
 OTEL_ENV = {
     "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_SERVICE_NAME", "SERVICE_VERSION", "ENVIRONMENT",
 }
-# service.name of each Deployment: the mcp one carries a -mcp suffix so the
-# two never share a metric series.
-WANT_SERVICE_NAME = {RELEASE: "outbound-shipping", f"{RELEASE}-mcp": "outbound-shipping-mcp"}
+# service.name of each Deployment: the mcp and a2a ones carry a -mcp / -a2a
+# suffix so the three never share a metric series.
+WANT_SERVICE_NAME = {
+    RELEASE: "outbound-shipping",
+    f"{RELEASE}-mcp": "outbound-shipping-mcp",
+    f"{RELEASE}-a2a": "outbound-shipping-a2a",
+}
 WANT_ENV: dict[str, set[str]] = {
     RELEASE: {  # cmd/api (cmd/api/config.go) + the migrations DSN + OpenTelemetry
         "ADDR", "LOG_LEVEL", "DATABASE_URL", "MIGRATIONS_DATABASE_URL", "KAFKA_BROKERS",
@@ -62,15 +68,22 @@ WANT_ENV: dict[str, set[str]] = {
     f"{RELEASE}-mcp": {  # cmd/mcp: no Kafka, no consumers, no outbox
         "MCP_ADDR", "LOG_LEVEL", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
     } | OTEL_ENV,
+    f"{RELEASE}-a2a": {  # cmd/a2a: read-only agent, no Kafka, no consumers, no outbox
+        "A2A_ADDR", "A2A_AGENT_URL", "LOG_LEVEL", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
+    } | OTEL_ENV,
 }
 # Required on the everything-set render (set through values), so a rename in
 # values.yaml cannot silently stop rendering a var the binary reads.
 REQUIRED_WHEN_SET = {
     RELEASE: WANT_ENV[RELEASE],
     f"{RELEASE}-mcp": WANT_ENV[f"{RELEASE}-mcp"],
+    f"{RELEASE}-a2a": WANT_ENV[f"{RELEASE}-a2a"],
 }
-COMMANDS = {f"{RELEASE}-mcp": ["/app/mcp"]}  # the api uses the image ENTRYPOINT
-COMPONENTS = {RELEASE: "api", f"{RELEASE}-mcp": "mcp"}
+COMMANDS = {  # the api uses the image ENTRYPOINT
+    f"{RELEASE}-mcp": ["/app/mcp"],
+    f"{RELEASE}-a2a": ["/app/a2a"],
+}
+COMPONENTS = {RELEASE: "api", f"{RELEASE}-mcp": "mcp", f"{RELEASE}-a2a": "a2a"}
 
 
 def render(extra_args: list[str]) -> list[dict]:
@@ -123,7 +136,7 @@ def check_components(docs: list[dict], failures: list[str]) -> None:
     for kind, found in (("Service", services), ("Deployment", deployments)):
         extra = sorted(set(found) - set(COMPONENTS))
         if extra:
-            failures.append(f"unexpected {kind} {extra}: outbound-shipping has only api and mcp")
+            failures.append(f"unexpected {kind} {extra}: outbound-shipping has only api, mcp and a2a")
 
     # Every Deployment's own selector must pin a component too, and be
     # satisfied by its pod labels.
@@ -178,8 +191,8 @@ def check_components(docs: list[dict], failures: list[str]) -> None:
             failures.append("the api container must listen on 8080")
 
     # Every HTTPRoute backend is an existing Service on a port that Service exposes.
-    if len(routes) != 2:
-        failures.append(f"expected 2 HTTPRoutes (api, mcp) on the everything-set render, got {len(routes)}")
+    if len(routes) != 3:
+        failures.append(f"expected 3 HTTPRoutes (api, mcp, a2a) on the everything-set render, got {len(routes)}")
     for route in routes:
         for rule in route["spec"]["rules"]:
             for backend in rule["backendRefs"]:
@@ -194,6 +207,8 @@ def check_components(docs: list[dict], failures: list[str]) -> None:
     names = [d["metadata"]["name"] for d in default]
     if any(n.endswith("-mcp") for n in names):
         failures.append("the optional mcp component rendered on the default render")
+    if any(n.endswith("-a2a") for n in names):
+        failures.append("the optional a2a component rendered on the default render")
     if any(d.get("kind") == "HTTPRoute" for d in default):
         failures.append("an HTTPRoute rendered on the default render")
 
