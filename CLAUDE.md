@@ -7,9 +7,10 @@ manifested package onto the right load before its cutoff, proves what left on
 which trailer, and tells the fleet that an order has actually shipped. It owns
 the `OutboundLoad`, `ShippingPackage` and `BillOfLading` aggregates. It does
 no transportation management (rating, tendering), no pallets or master BOL,
-and no automated loading (ADR 0001). Two binaries: `cmd/api` (REST `:8080`,
-six Kafka consumers, the in-process outbox relay) and `cmd/mcp` (read-only MCP
-`:8090`, needs only `DATABASE_URL`). Status: built on `develop`, not deployed:
+and no automated loading (ADR 0001). Three binaries: `cmd/api` (REST `:8080`,
+six Kafka consumers, the in-process outbox relay), `cmd/mcp` (read-only MCP
+`:8090`, needs only `DATABASE_URL`) and `cmd/a2a` (read-only A2A agent `:8093`, ADR 0013: skills
+`shipment_status` and `cutoff_risk`, needs `DATABASE_URL` and `A2A_AGENT_URL`). Status: built on `develop`, not deployed:
 there is no Helm chart and no warehouse-infra entry yet
 (`docs/docs/operations/before-first-release.md`).
 
@@ -60,9 +61,9 @@ there is no Helm chart and no warehouse-infra entry yet
 10. **Real Postgres and Kafka only.** `DATABASE_URL` and `KAFKA_BROKERS` are
     mandatory for `cmd/api`; `internal/adapters/outbound/memory` is a test
     double no binary imports (`TestRuntimeBinaryHasNoInMemoryAdapters`).
-11. **No auth layer on REST or MCP** (fleet rule): never add bearer/JWT/API-key
-    middleware (`TestNoAuthMiddlewareReintroduced`). MCP is read-only: every
-    tool is L1 (`TestEveryMCPToolDeclaresAuthority`).
+11. **No auth layer on REST, MCP or A2A** (fleet rule): never add bearer/JWT/API-key
+    middleware (`TestNoAuthMiddlewareReintroduced`). MCP and A2A are read-only: every
+    tool and skill is L1 (`TestEveryMCPToolDeclaresAuthority`, `TestA2AAdapterDependencyRule`).
 12. **An ADR comes first** for a new cross-context contract, a new consumed or
     published type, a write over MCP, or any auth. ADRs live in `docs/adr/`.
 
