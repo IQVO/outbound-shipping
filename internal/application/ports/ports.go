@@ -119,6 +119,14 @@ type LayoutCopy interface {
 	Place(ctx context.Context, code string) (repository.Place, bool, error)
 }
 
+// AppointmentReader is the read side of the appointment copy: the carrier a
+// load's appointment named, by appointment id. The review reads (audit_load,
+// get_closure_checklist) hold this and nothing that can Save.
+type AppointmentReader interface {
+	// Get returns the appointment, or false when the copy never saw it.
+	Get(ctx context.Context, id shared.AppointmentID) (repository.Appointment, bool, error)
+}
+
 // AppointmentCopy is the local copy of the OUTBOUND dock appointments acted
 // on (DoorFromAppointment): the carrier and SCAC the bill of lading
 // certifies, read back at ship-confirm by appointment id. Inside a

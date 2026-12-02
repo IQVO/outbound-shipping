@@ -19,6 +19,7 @@ import (
 	"github.com/claudioed/outbound-shipping/internal/application/repository"
 	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 	"github.com/claudioed/outbound-shipping/internal/domain/billoflading"
+	"github.com/claudioed/outbound-shipping/internal/domain/loadreview"
 	"github.com/claudioed/outbound-shipping/internal/domain/outboundload"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
 )
@@ -71,6 +72,13 @@ type stubReads struct {
 	riskSite    shared.SiteID
 	riskHorizon int
 	riskLimit   int
+
+	// the review reads (ADR 0014): canned answers, the ids asked, and an
+	// error only they raise.
+	audits     map[shared.LoadID]loadreview.Audit
+	checklists map[shared.LoadID]loadreview.Checklist
+	reviewed   []shared.LoadID
+	reviewErr  error
 }
 
 func (s *stubReads) GetLoad(_ context.Context, id shared.LoadID) (*outboundload.OutboundLoad, error) {
@@ -181,10 +189,12 @@ type wireEnvelope struct {
 	Skill string `json:"skill"`
 	Data  struct {
 		ShipmentStatus *struct {
-			Shipped      bool     `json:"shipped"`
-			ShippedAt    string   `json:"shippedAt"`
-			Load         wireLoad `json:"load"`
-			BillOfLading *wireBol `json:"billOfLading"`
+			Shipped      bool           `json:"shipped"`
+			ShippedAt    string         `json:"shippedAt"`
+			Load         wireLoad       `json:"load"`
+			BillOfLading *wireBol       `json:"billOfLading"`
+			Audit        *wireAudit     `json:"audit"`
+			Checklist    *wireChecklist `json:"checklist"`
 		} `json:"shipmentStatus"`
 		CutoffRisk *struct {
 			Rows []wireRiskRow `json:"rows"`

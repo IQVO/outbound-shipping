@@ -19,6 +19,9 @@ const (
 	authorityMetaKey = "com.warehouse/authority"
 	// authorityL1 reads facts and changes nothing.
 	authorityL1 = "L1"
+	// authorityL2 recommends: it returns findings and changes nothing
+	// (audit_load, ADR 0014).
+	authorityL2 = "L2"
 )
 
 // authorityMeta is the Meta a tool registers to declare its authority level.
@@ -144,6 +147,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 	closedWorld := false
 
 	d.registerReadParityTools(server)
+	d.registerReviewTools(server)
 
 	addTool(server, &mcp.Tool{
 		Name: "loads_at_risk",

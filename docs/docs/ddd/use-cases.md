@@ -174,3 +174,5 @@ Folds `LoadPlanned`, `PackageStaged`, `PackageLoaded`, `PackageMissedLoad`, `Loa
 | `AdherenceReport` | `GET /reports/load-adherence` | reads `load_board`; `adherence` = `loads_closed / loads_total`; `loads_closed` counts every load that has closed, on time or late ([ADR 0010](/docs/adr/0010-spec-rulings-from-the-bdd-wave)) |
 | `LoadsAtRisk` | MCP `loads_at_risk` | open loads whose cutoff is within the horizon (default 4 h) |
 | `MissedLoads` | MCP `missed_loads` | packages that raised `PackageMissedLoad`, newest first |
+| `AuditLoad` | MCP `audit_load` (L2); A2A `shipment_status` with `include=audit` | the pre-departure consistency audit of one load from the local copies, through the pure `loadreview.AuditLoad` ([ADR 0014](/docs/adr/0014-load-audit-and-closure-checklist)) |
+| `ClosureChecklist` | MCP `get_closure_checklist`; A2A `shipment_status` with `include=checklist` | what one load still lacks to be closed out, through the pure `loadreview.ClosureChecklist` |

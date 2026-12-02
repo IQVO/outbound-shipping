@@ -2,10 +2,12 @@ package a2a
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/claudioed/outbound-shipping/internal/application/repository"
 	"github.com/claudioed/outbound-shipping/internal/domain/billoflading"
+	"github.com/claudioed/outbound-shipping/internal/domain/loadreview"
 	"github.com/claudioed/outbound-shipping/internal/domain/outboundload"
 )
 
@@ -120,6 +122,68 @@ type shipmentStatusDTO struct {
 	ShippedAt    *time.Time `json:"shippedAt,omitempty"`
 	Load         loadDTO    `json:"load"`
 	BillOfLading *bolDTO    `json:"billOfLading,omitempty"`
+	// Audit and Checklist are set only when the caller asked for them with
+	// include (ADR 0014).
+	Audit     *auditDTO     `json:"audit,omitempty"`
+	Checklist *checklistDTO `json:"checklist,omitempty"`
+}
+
+type evidenceDTO struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+type findingDTO struct {
+	Code         string        `json:"code"`
+	Severity     string        `json:"severity"`
+	Message      string        `json:"message"`
+	Expected     string        `json:"expected"`
+	Actual       string        `json:"actual"`
+	Evidence     []evidenceDTO `json:"evidence"`
+	MoreEvidence int           `json:"moreEvidence,omitempty"`
+}
+
+type reasonDTO struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+}
+
+// auditDTO is the include=audit answer: the pre-departure consistency audit.
+type auditDTO struct {
+	LoadID     string       `json:"loadId"`
+	State      string       `json:"state"`
+	Phase      string       `json:"phase"`
+	Verdict    string       `json:"verdict"`
+	Findings   []findingDTO `json:"findings"`
+	Checked    []string     `json:"checked"`
+	NotChecked []reasonDTO  `json:"notChecked"`
+}
+
+type factDTO struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Detail string `json:"detail"`
+}
+
+type itemDTO struct {
+	Order       int      `json:"order"`
+	Code        string   `json:"code"`
+	Description string   `json:"description"`
+	Met         bool     `json:"met"`
+	Fact        *factDTO `json:"fact,omitempty"`
+	Missing     string   `json:"missing,omitempty"`
+}
+
+// checklistDTO is the include=checklist answer: the closure checklist.
+type checklistDTO struct {
+	LoadID      string      `json:"loadId"`
+	State       string      `json:"state"`
+	Status      string      `json:"status"`
+	Unmet       int         `json:"unmet"`
+	Next        string      `json:"next,omitempty"`
+	Note        string      `json:"note,omitempty"`
+	Items       []itemDTO   `json:"items"`
+	NotModelled []reasonDTO `json:"notModelled"`
 }
 
 // riskRowDTO is one load of cutoff_risk, the fields of the loads_at_risk row.
@@ -167,6 +231,72 @@ func toBolDTO(b *billoflading.BillOfLading) bolDTO {
 		dto.VoidedAt = &voided
 	}
 	return dto
+}
+
+func toAuditDTO(a loadreview.Audit) auditDTO {
+	dto := auditDTO{
+		LoadID: string(a.LoadID), State: string(a.State), Phase: string(a.Phase), Verdict: string(a.Verdict),
+		Findings: make([]findingDTO, 0, len(a.Findings)), Checked: append([]string{}, a.Checked...),
+		NotChecked: make([]reasonDTO, 0, len(a.NotChecked)),
+	}
+	for _, f := range a.Findings {
+		ev := make([]evidenceDTO, 0, len(f.Evidence))
+		for _, e := range f.Evidence {
+			ev = append(ev, evidenceDTO{Kind: e.Kind, ID: e.ID})
+		}
+		dto.Findings = append(dto.Findings, findingDTO{
+			Code: f.Code, Severity: string(f.Severity), Message: f.Message,
+			Expected: f.Expected, Actual: f.Actual, Evidence: ev, MoreEvidence: f.MoreEvidence,
+		})
+	}
+	for _, n := range a.NotChecked {
+		dto.NotChecked = append(dto.NotChecked, reasonDTO{Code: n.Code, Reason: n.Reason})
+	}
+	return dto
+}
+
+func toChecklistDTO(c loadreview.Checklist) checklistDTO {
+	dto := checklistDTO{
+		LoadID: string(c.LoadID), State: string(c.State), Status: string(c.Status), Unmet: c.Unmet,
+		Next: c.Next, Note: c.Note, Items: make([]itemDTO, 0, len(c.Items)),
+		NotModelled: make([]reasonDTO, 0, len(c.NotModelled)),
+	}
+	for _, it := range c.Items {
+		item := itemDTO{Order: it.Order, Code: it.Code, Description: it.Description, Met: it.Met, Missing: it.Missing}
+		if it.Fact != nil {
+			item.Fact = &factDTO{Kind: it.Fact.Kind, ID: it.Fact.ID, Detail: it.Fact.Detail}
+		}
+		dto.Items = append(dto.Items, item)
+	}
+	for _, n := range c.NotModelled {
+		dto.NotModelled = append(dto.NotModelled, reasonDTO{Code: n.Code, Reason: n.Reason})
+	}
+	return dto
+}
+
+// summarizeAudit is the one-line text form of include=audit, appended to the
+// shipment summary.
+func summarizeAudit(a auditDTO) string {
+	if len(a.Findings) == 0 {
+		return "audit: " + a.Verdict
+	}
+	codes := make([]string, 0, len(a.Findings))
+	for _, f := range a.Findings {
+		codes = append(codes, f.Code)
+	}
+	noun := "findings"
+	if len(a.Findings) == 1 {
+		noun = "finding"
+	}
+	return fmt.Sprintf("audit: %s, %d %s (%s)", a.Verdict, len(a.Findings), noun, strings.Join(codes, ", "))
+}
+
+// summarizeChecklist is the one-line text form of include=checklist.
+func summarizeChecklist(c checklistDTO) string {
+	if c.Unmet == 0 {
+		return "checklist: " + c.Status
+	}
+	return fmt.Sprintf("checklist: %s, %d unmet, next %s", c.Status, c.Unmet, c.Next)
 }
 
 func toRiskRows(rows []repository.LoadBoardRow, now time.Time) []riskRowDTO {
