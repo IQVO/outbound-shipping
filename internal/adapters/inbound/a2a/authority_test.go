@@ -15,8 +15,9 @@ const authorityTagPrefix = "authority:"
 // skillAuthorityViolation returns why a skill breaks the authority rule, or
 // "": exactly one authority:<L> tag with L in L1..L4; a skill tagged "write"
 // must be L3 (L4 is forbidden here: no ADR grants it) and a non-write skill
-// must be L1 or L2. This context's A2A surface is read-only (ADR 0013), so
-// every skill is L1.
+// must be L1 or L2. This context's A2A surface is read-only (ADR 0013): every
+// skill is L1, except shipment_status, which is L2 because include=audit
+// returns the audit_load recommendation (ADR 0014).
 func skillAuthorityViolation(s a2a.AgentSkill) string {
 	var levels []string
 	write := false
@@ -49,7 +50,7 @@ func skillAuthorityViolation(s a2a.AgentSkill) string {
 // TestEveryAgentToolDeclaresAuthority (A2A half; the MCP half lives in the
 // mcp package and the static sensor in internal/architecture) asserts every
 // skill on the Agent Card declares exactly one valid authority level, and that
-// this read-only agent's skills are all L1.
+// this read-only agent's skills are L1, with shipment_status at L2.
 func TestEveryAgentToolDeclaresAuthority(t *testing.T) {
 	card := Card(Config{AgentURL: testAgentURL, Version: "1.0.0"})
 	if len(card.Skills) == 0 {
@@ -59,8 +60,12 @@ func TestEveryAgentToolDeclaresAuthority(t *testing.T) {
 		if v := skillAuthorityViolation(s); v != "" {
 			t.Errorf("skill %q %s", s.ID, v)
 		}
-		if !containsTag(s.Tags, authorityTagPrefix+"L1") {
-			t.Errorf("skill %q must be L1: the agent is read-only and both skills read", s.ID)
+		want := authorityTagPrefix + "L1"
+		if s.ID == skillShipmentStatus {
+			want = authorityTagPrefix + "L2"
+		}
+		if !containsTag(s.Tags, want) {
+			t.Errorf("skill %q must carry %s: the agent is read-only, and the skill that can return the audit is L2", s.ID, want)
 		}
 	}
 }

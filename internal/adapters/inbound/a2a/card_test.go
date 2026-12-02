@@ -128,8 +128,9 @@ func TestCardNeverClaimsToWrite(t *testing.T) {
 }
 
 // TestDepsCarryOnlyReads is the structural half of the read-only charter: the
-// adapter's Deps holds exactly one field, an interface of the three read use
-// cases, none of them a write verb. A write use case cannot be wired without
+// adapter's Deps holds exactly one field, an interface of the five read use
+// cases (the three of ADR 0013 and the two review reads of ADR 0014), none of
+// them a write verb. A write use case cannot be wired without
 // failing this test.
 func TestDepsCarryOnlyReads(t *testing.T) {
 	deps := reflect.TypeOf(Deps{})
@@ -137,13 +138,13 @@ func TestDepsCarryOnlyReads(t *testing.T) {
 		t.Fatalf("Deps must hold exactly one field, Reads: got %d fields", deps.NumField())
 	}
 	reads := deps.Field(0).Type
-	want := map[string]bool{"GetLoad": true, "GetBillOfLading": true, "LoadsAtRisk": true}
+	want := map[string]bool{"GetLoad": true, "GetBillOfLading": true, "LoadsAtRisk": true, "AuditLoad": true, "ClosureChecklist": true}
 	if reads.Kind() != reflect.Interface || reads.NumMethod() != len(want) {
 		t.Fatalf("Reads must be an interface of exactly %d methods, got %v with %d", len(want), reads.Kind(), reads.NumMethod())
 	}
 	for i := range reads.NumMethod() {
 		if name := reads.Method(i).Name; !want[name] {
-			t.Errorf("Reads declares %q: only the three read use cases are allowed", name)
+			t.Errorf("Reads declares %q: only the five read use cases are allowed", name)
 		}
 	}
 }

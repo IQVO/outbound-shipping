@@ -62,7 +62,16 @@ type skillRequest struct {
 type shipmentStatusArgs struct {
 	LoadID    string `json:"loadId"`
 	BolNumber string `json:"bolNumber"`
+	// Include optionally adds a review of the load: "audit" or "checklist"
+	// (ADR 0014). Empty means none.
+	Include string `json:"include"`
 }
+
+// The values of shipmentStatusArgs.Include.
+const (
+	includeAudit     = "audit"
+	includeChecklist = "checklist"
+)
 
 type cutoffRiskArgs struct {
 	SiteID       string `json:"siteId"`
@@ -165,23 +174,62 @@ func decodeStrict(raw []byte, dst any) error {
 
 // shipmentStatus is the "did it ship" skill: loadId reads one load through
 // GetLoad, bolNumber reads one bill of lading through GetBillOfLading and then
-// the load it certifies through GetLoad. Exactly one id is required.
+// the load it certifies through GetLoad. Exactly one id is required. The
+// optional include adds the audit (AuditLoad) or the closure checklist
+// (ClosureChecklist) of that load (ADR 0014); both are reads.
 func (d Deps) shipmentStatus(ctx context.Context, rawArgs json.RawMessage) (skillDTO, *problem) {
 	var args shipmentStatusArgs
 	if err := decodeStrict(rawArgs, &args); err != nil {
 		return skillDTO{}, problemInvalidArgument(fmt.Sprintf("arguments: %v", err))
 	}
 	loadID, bolNumber := strings.TrimSpace(args.LoadID), strings.TrimSpace(args.BolNumber)
+	if args.Include != "" && args.Include != includeAudit && args.Include != includeChecklist {
+		return skillDTO{}, problemInvalidArgument(fmt.Sprintf("include must be %q or %q (or omitted)", includeAudit, includeChecklist))
+	}
+	var (
+		out skillDTO
+		p   *problem
+	)
 	switch {
 	case loadID == "" && bolNumber == "":
 		return skillDTO{}, problemInvalidArgument("exactly one of loadId or bolNumber is required")
 	case loadID != "" && bolNumber != "":
 		return skillDTO{}, problemInvalidArgument("pass either loadId or bolNumber, not both")
 	case bolNumber != "":
-		return d.statusByBol(ctx, bolNumber)
+		out, p = d.statusByBol(ctx, bolNumber)
 	default:
-		return d.statusByLoad(ctx, loadID)
+		out, p = d.statusByLoad(ctx, loadID)
 	}
+	if p != nil || args.Include == "" {
+		return out, p
+	}
+	return d.withReview(ctx, out, args.Include)
+}
+
+// withReview adds the requested review of the load the status answered about
+// and extends the one-line summary.
+func (d Deps) withReview(ctx context.Context, out skillDTO, include string) (skillDTO, *problem) {
+	dto := out.ShipmentStatus
+	id := shared.LoadID(dto.Load.LoadID)
+	at := lookup{what: "outbound load", idName: "loadId", id: string(id)}
+	if include == includeAudit {
+		a, err := d.Reads.AuditLoad(ctx, id)
+		if err != nil {
+			return skillDTO{}, problemFromUseCase(err, at)
+		}
+		audit := toAuditDTO(a)
+		dto.Audit = &audit
+		out.summary += "; " + summarizeAudit(audit)
+		return out, nil
+	}
+	c, err := d.Reads.ClosureChecklist(ctx, id)
+	if err != nil {
+		return skillDTO{}, problemFromUseCase(err, at)
+	}
+	checklist := toChecklistDTO(c)
+	dto.Checklist = &checklist
+	out.summary += "; " + summarizeChecklist(checklist)
+	return out, nil
 }
 
 func (d Deps) statusByLoad(ctx context.Context, loadID string) (skillDTO, *problem) {
