@@ -62,8 +62,9 @@ there is no Helm chart and no warehouse-infra entry yet
     mandatory for `cmd/api`; `internal/adapters/outbound/memory` is a test
     double no binary imports (`TestRuntimeBinaryHasNoInMemoryAdapters`).
 11. **No auth layer on REST, MCP or A2A** (fleet rule): never add bearer/JWT/API-key
-    middleware (`TestNoAuthMiddlewareReintroduced`). MCP and A2A are read-only: every
-    tool and skill is L1 (`TestEveryMCPToolDeclaresAuthority`, `TestA2AAdapterDependencyRule`).
+    middleware (`TestNoAuthMiddlewareReintroduced`). MCP and A2A are read-only: tools and skills are L1 except the L2 recommendations `audit_load` and
+    `shipment_status` (it returns the audit with `include=audit`), ADR 0014
+    (`TestEveryMCPToolDeclaresAuthority`, `TestA2AAdapterDependencyRule`).
 12. **An ADR comes first** for a new cross-context contract, a new consumed or
     published type, a write over MCP, or any auth. ADRs live in `docs/adr/`.
 
