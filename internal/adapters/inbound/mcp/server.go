@@ -5,9 +5,11 @@
 //
 // The surface is READ-ONLY (fleet decision; the model's fleet_changes row
 // for warehouse-ops-agent): loads_at_risk and missed_loads read the board
-// and the package store, and get_load, list_loads and get_bill_of_lading
+// and the package store, get_load, list_loads and get_bill_of_lading
 // (docs/adr/0013-agent-surfaces.md) wrap the use cases that back the REST
-// GETs /loads/{id}, /loads and /bills-of-lading/{n}; every mutating operation (stagings, loadings,
+// GETs /loads/{id}, /loads and /bills-of-lading/{n}, and audit_load (L2) and
+// get_closure_checklist (L1, docs/adr/0014-load-audit-and-closure-checklist.md)
+// read one load's local copies through pure functions; every mutating operation (stagings, loadings,
 // unloadings, closures, reopenings, cancellations, BOL voids, sweeps) stays
 // on REST. governance_test.go fails the build on any write-verb tool name.
 // This package depends inward on the application layer only -- never on an
@@ -33,7 +35,9 @@ const (
 const instructions = "Outbound shipping of the warehouse (read-only): read one load with get_load, page through loads " +
 	"with list_loads (site, state, operating date), read one bill of lading with get_bill_of_lading, see the loads whose cutoff is at risk with " +
 	"loads_at_risk (per site and cutoff: the open loads closing within the horizon, with their staged, loaded and " +
-	"missed package counts), and the packages that raised PackageMissedLoad with missed_loads. The board is the " +
+	"missed package counts), and the packages that raised PackageMissedLoad with missed_loads. audit_load (L2) checks " +
+	"one load's bill of lading data against its package scans, trailer and carrier copy and returns coded findings " +
+	"with evidence ids; get_closure_checklist (L1) lists what one load still lacks to be closed out. The board is the " +
 	"projector-fed local copy, so it may lag the OLTP store by a few seconds. Nothing here changes data: staging, " +
 	"loading, closing, reopening or cancelling a load, voiding a bill of lading and sweeping missed loads are REST " +
 	"operations of outbound-shipping."
