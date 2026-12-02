@@ -29,11 +29,19 @@ var writeVerbs = map[string]bool{
 }
 
 // wantTools is the complete, expected read-only tool set.
-var wantTools = []string{"loads_at_risk", "missed_loads"}
+var wantTools = []string{"get_bill_of_lading", "get_load", "list_loads", "loads_at_risk", "missed_loads"}
+
+// nounWhenNotFirst are tokens that are a write verb only in the leading
+// position of a tool name ("load_package") and a plain noun anywhere else
+// ("get_load", "list_loads" read the outbound load; "loads" never matched).
+var nounWhenNotFirst = map[string]bool{"load": true}
 
 // writeVerbIn returns the write verb found in a tool name, or "".
 func writeVerbIn(name string) string {
-	for _, tok := range strings.Split(strings.ToLower(name), "_") {
+	for i, tok := range strings.Split(strings.ToLower(name), "_") {
+		if i > 0 && nounWhenNotFirst[tok] {
+			continue
+		}
 		if writeVerbs[tok] {
 			return tok
 		}
@@ -116,7 +124,7 @@ func TestGovernance_EveryToolIsReadOnlyIdempotentClosedWorldL1(t *testing.T) {
 // TestGovernance_WriteVerbDetectorBites proves the verb check fails on write
 // names and passes the real ones, so the pin above cannot go vacuous.
 func TestGovernance_WriteVerbDetectorBites(t *testing.T) {
-	for _, bad := range []string{"close_load", "stage_package", "void_bol", "cancel_load", "sweep_missed_loads", "Reopen_Load", "load_package"} {
+	for _, bad := range []string{"close_load", "stage_package", "void_bol", "cancel_load", "sweep_missed_loads", "Reopen_Load", "load_package", "get_close_load", "list_and_stage_loads"} {
 		if writeVerbIn(bad) == "" {
 			t.Errorf("%q must be refused as a write-verb name", bad)
 		}
@@ -125,5 +133,24 @@ func TestGovernance_WriteVerbDetectorBites(t *testing.T) {
 		if v := writeVerbIn(good); v != "" {
 			t.Errorf("%q must pass, got verb %q", good, v)
 		}
+	}
+}
+
+// TestGovernance_ReadParityToolsAreAnnotatedAndNamed pins the three read
+// tools that mirror a REST GET (ADR 0013): each is an L1 tool whose name
+// starts with a read verb.
+func TestGovernance_ReadParityToolsAreAnnotatedAndNamed(t *testing.T) {
+	want := map[string]bool{"get_load": true, "list_loads": true, "get_bill_of_lading": true}
+	for _, tool := range listTools(t) {
+		if !want[tool.Name] {
+			continue
+		}
+		delete(want, tool.Name)
+		if !strings.HasPrefix(tool.Name, "get_") && !strings.HasPrefix(tool.Name, "list_") {
+			t.Errorf("%q must start with a read verb", tool.Name)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("read-parity tools missing from tools/list: %v", want)
 	}
 }
