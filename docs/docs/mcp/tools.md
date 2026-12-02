@@ -2,14 +2,16 @@
 id: tools
 title: MCP tools
 sidebar_label: MCP tools
-description: "The read-only MCP surface of outbound-shipping: five tools, one resource, one prompt, with inputs, outputs and annotations."
+description: "The read-only MCP surface of outbound-shipping: seven tools, one resource, one prompt, with inputs, outputs and annotations."
 ---
 
 # MCP tools
 
-Source: `internal/adapters/inbound/mcp/{server,tools,resources}.go`, `cmd/mcp/{main,router}.go`. This page is written from the registration code, **not** from a live `tools/list` call (the binary was not run to write it).
+Source: `internal/adapters/inbound/mcp/{server,tools,read_tools,review_tools,resources}.go`, `cmd/mcp/{main,router}.go`. This page is written from the registration code, **not** from a live `tools/list` call (the binary was not run to write it).
 
 `cmd/mcp` is a separate binary serving MCP over **Streamable HTTP only** (no stdio, no SSE) at `/` and `/mcp` on `MCP_ADDR` (default `:8090`), plus `GET /healthz`. It is unauthenticated, like the rest of the fleet. The server name is `outbound-shipping-mcp`, version `1.0.0`.
+
+The server is **stateless** (`StreamableHTTPOptions{Stateless: true}`): no `Mcp-Session-Id` is issued and the 2026-07-28 per-request handshake (`server/discover`) answers beside legacy `initialize`.
 
 The surface is **read-only**: every mutating operation (staging, loading, unloading, closing, reopening, cancelling, voiding a bill of lading, the missed-load sweep) stays on REST. `cmd/mcp` builds no event sink, no unit of work and no outbox repository, so it cannot write. It reads Postgres directly; the board behind `loads_at_risk` is the projector-fed `load_board`, which may lag the OLTP store by a few seconds.
 
@@ -17,7 +19,7 @@ The server's `initialize` instructions tell a client the same: the tools below, 
 
 ## Tools
 
-All tools carry `ReadOnlyHint: true`, `IdempotentHint: true`, `OpenWorldHint: false` and the authority metadata `com.warehouse/authority: "L1"` (reads facts, changes nothing). A handler error is returned as an `isError` tool result carrying the error text, never as a protocol failure.
+All tools carry `ReadOnlyHint: true`, `IdempotentHint: true`, `OpenWorldHint: false` and the authority metadata `com.warehouse/authority`: `"L1"` (reads facts, changes nothing) for every tool except `audit_load`, which is `"L2"` (recommends: returns findings, changes nothing). A handler error is returned as an `isError` tool result carrying the error text, never as a protocol failure.
 
 | Tool | Read-only | Authority | Purpose |
 |---|---|---|---|
@@ -26,6 +28,8 @@ All tools carry `ReadOnlyHint: true`, `IdempotentHint: true`, `OpenWorldHint: fa
 | `get_load` | yes | L1 | One load by id, as `GET /loads/{loadId}` returns it. |
 | `list_loads` | yes | L1 | One page of loads, newest first, as `GET /loads` returns it. |
 | `get_bill_of_lading` | yes | L1 | One bill of lading by number, as `GET /bills-of-lading/{bolNumber}` returns it. |
+| `audit_load` | yes | L2 | The consistency audit of one load: findings with codes, severities and evidence ids (ADR 0014). |
+| `get_closure_checklist` | yes | L1 | The ordered checklist of what one load still lacks to be closed out (ADR 0014). |
 
 `get_load`, `list_loads` and `get_bill_of_lading` are read parity with the REST GETs (ADR 0013): each calls the same `Queries` use case as its GET (`GetLoad`, `ListLoads`, `GetBillOfLading`) and adds no read model. There is no MCP tool for `GET /loads/{loadId}/packages` or `GET /reports/load-adherence`: ADR 0013 does not widen the surface beyond the three named GETs.
 
@@ -64,7 +68,17 @@ Input (all optional): `site_id`, `state` (`PLANNED`, `LOADING`, `CLOSED`, `SHIP_
 
 Input: `bol_number` (string, **required**; blank fails with `invalid-bol-number`). Output: `bol_number`, `load_id`, `site_id`, `carrier`, optional `carrier_scac`, `trailer_id`, `seal_number`, `package_count`, `total_weight_g`, `issued_at`, optional `voided_at` and `void_reason`, `state` (`ISSUED` or `VOIDED`), `version`. An unknown number fails with `bol-not-found`.
 
-`internal/adapters/inbound/mcp/governance_test.go` pins the read-only surface against the real `tools/list`: the tool set is exactly these five tools, no tool name carries a write verb, and every tool is read-only, idempotent, closed-world and L1. Adding a tool means changing that pin deliberately.
+### `audit_load`
+
+Input: `load_id` (string, **required**; blank fails with `invalid-load-id`, an unknown id with `load-not-found`). Reads the load, its packages, its bill of lading when one exists and the appointment copy, from the local copies only. Before ship-confirm no bill of lading exists (ADR 0002), so `phase` is `pre_departure` and the audit checks what the bill will be built from; after it `phase` is `post_departure` and the issued bill is compared with the facts. Output: `load_id`, `state`, `phase` (`pre_departure`, `post_departure`, `not_applicable`), `verdict` (`consistent`, `review`, `inconsistent`, `not_applicable`), `findings[]`, `checked[]` (codes that ran) and `not_checked[]` (`{code, reason}`: `seal_reference`, `hazmat_flag`, and before departure `bill_of_lading_comparison`). A finding is `{code, severity (error|warning), message, expected, actual, evidence[] of {kind, id}, more_evidence?}`. The codes, what each compares and what the model cannot support are in [ADR 0014](/docs/adr/0014-load-audit-and-closure-checklist).
+
+### `get_closure_checklist`
+
+Input: `load_id` (as above). Output: `load_id`, `state`, `status` (`open`, `complete`, `not_applicable`), `unmet`, `next` (the first unmet item, absent when none), `note` (why a cancelled load is not applicable), `items[]` and `not_modelled[]`. An item is `{order, code, description, met, fact?, missing?}`: nine items in order (`door_assigned`, `trailer_docked`, `loading_started`, `packages_accounted`, `load_closed`, `carrier_known`, `ship_confirmed`, `departure_recorded`, `bol_issued`), each met with the `fact` (`{kind, id, detail}`) that satisfies it or unmet with what is `missing`. Signed bills of lading and proof of delivery are not modelled and are named in `not_modelled`.
+
+Both tools run the pure functions of `internal/domain/loadreview` through `Queries.AuditLoad` and `Queries.ClosureChecklist`. The same two answers are available from the A2A skill `shipment_status` with `include=audit` or `include=checklist`.
+
+`internal/adapters/inbound/mcp/governance_test.go` pins the read-only surface against the real `tools/list`: the tool set is exactly these seven tools, no tool name carries a write verb, and every tool is read-only, idempotent and closed-world with its pinned level (`audit_load` L2, the rest L1). Adding a tool means changing that pin deliberately.
 
 Optional inputs carry `omitempty`, so `tools/list` does not publish them as required (`TestMCPOptionalToolInputsCarryOmitempty`).
 
