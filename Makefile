@@ -30,7 +30,7 @@ COVERAGE_THRESHOLD := 89
 # settings. The fast gate loops over EVERY domain package (skill 5c: the
 # template's single-package gate goes stale the moment a second aggregate
 # lands), one at a time so workers never contend over the build cache.
-MUTATION_FAST_PKGS := shared outboundload shippingpackage billoflading
+MUTATION_FAST_PKGS := shared outboundload shippingpackage billoflading loadreview
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 

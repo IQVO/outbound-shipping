@@ -212,7 +212,7 @@ jobs:
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
       - name: Mutation testing (fast subset — every domain package)
         run: |
-          for pkg in shared outboundload shippingpackage billoflading; do
+          for pkg in shared outboundload shippingpackage billoflading loadreview; do
             echo "gremlins: ./internal/domain/$pkg"
             gremlins unleash "./internal/domain/$pkg" || exit 1
           done

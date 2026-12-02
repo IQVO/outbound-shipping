@@ -98,7 +98,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 
 	// The REST commands and the reads (the same Queries the MCP adapter
 	// serves; the projector feeds the board through its own consumer).
-	queries := &usecases.Queries{Loads: loads, Pkgs: pkgs, Bols: bols, Board: board, Clock: clock}
+	queries := &usecases.Queries{Loads: loads, Pkgs: pkgs, Bols: bols, Board: board, Clock: clock, Appointments: appts}
 	readiness := inboundhttp.NewReadiness(0, 0,
 		inboundhttp.Dependency{Name: "postgres", Check: pool.Ping},
 		inboundhttp.Dependency{Name: "kafka", Check: kafkaCheck(cfg.Brokers)},

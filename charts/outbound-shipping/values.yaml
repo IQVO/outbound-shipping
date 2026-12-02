@@ -285,8 +285,8 @@ mcp:
 
 # --- A2A agent (cmd/a2a) ---
 # Read-only Agent2Agent server (JSON-RPC 2.0 over HTTP at / and /a2a, the Agent
-# Card at /.well-known/agent-card.json, GET /healthz), skills shipment_status and
-# cutoff_risk (both L1). DISABLED by default. Enabling it renders its own
+# Card at /.well-known/agent-card.json, GET /healthz), skills shipment_status (L2,
+# optional include=audit|checklist) and cutoff_risk (L1). DISABLED by default. Enabling it renders its own
 # Deployment + Service (component=a2a) over the same database, command /app/a2a.
 # Env names in templates/a2a-deployment.yaml match cmd/a2a/main.go: A2A_ADDR,
 # A2A_AGENT_URL, LOG_LEVEL, DATABASE_URL, MIGRATIONS_DATABASE_URL and the OTEL set.

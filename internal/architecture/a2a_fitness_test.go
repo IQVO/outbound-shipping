@@ -78,13 +78,17 @@ var a2aForbiddenImports = []string{
 }
 
 // a2aAllowedPostgres is the postgres adapter surface cmd/a2a may touch: the
-// boot migrations, the pool and the four repositories the read use cases read
-// (loads, packages, bills of lading, the load board). Every other constructor
-// (UnitOfWork, OutboxRepo, IdempotencyStore, the copies, the processed-event
-// repo) is a write seam.
+// boot migrations, the pool and the repositories the read use cases read
+// (loads, packages, bills of lading, the load board and, since ADR 0014, the
+// appointment copy that names the carrier). Every other constructor
+// (UnitOfWork, OutboxRepo, IdempotencyStore, the other copies, the
+// processed-event repo) is a write seam. NewAppointments returns the bundle
+// that also saves appointments; cmd/a2a hands it to usecases.Queries, whose
+// field is the Get-only ports.AppointmentReader, so no write is reachable.
 var a2aAllowedPostgres = map[string]bool{
 	"RunMigrations": true, "MigrationsURL": true, "NewPool": true,
 	"NewLoadRepo": true, "NewPackageRepo": true, "NewBolRepo": true, "NewBoardStore": true,
+	"NewAppointments": true,
 }
 
 // a2aForbiddenLiterals are env names a read-only binary never reads.
@@ -211,7 +215,7 @@ func TestA2AAgentIsReadOnly(t *testing.T) {
 func TestA2AReadOnlySensorBites(t *testing.T) {
 	const legal = `package main
 import "github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"
-func f() { _ = postgres.NewLoadRepo; _ = postgres.NewBoardStore; _ = postgres.RunMigrations }`
+func f() { _ = postgres.NewLoadRepo; _ = postgres.NewBoardStore; _ = postgres.NewAppointments; _ = postgres.RunMigrations }`
 	if v := a2aReadOnlyViolations(map[string]string{"legal.go": legal}); len(v) != 0 {
 		t.Fatalf("legal wiring flagged: %v", v)
 	}
@@ -222,6 +226,7 @@ func f() { _ = postgres.NewLoadRepo; _ = postgres.NewBoardStore; _ = postgres.Ru
 		"sink import":    `package main; import _ "github.com/claudioed/outbound-shipping/internal/adapters/outbound/events"`,
 		"unit of work":   `package main; import "github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"; func f() { _ = postgres.NewUnitOfWork }`,
 		"outbox repo":    `package main; import pg "github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"; func f() { _ = pg.NewOutboxRepo }`,
+		"other copies":   `package main; import "github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"; func f() { _ = postgres.NewCopies }`,
 		"kafka brokers":  `package main; import "os"; func f() { _ = os.Getenv("KAFKA_BROKERS") }`,
 		"consumer group": `package main; import "os"; func f() { _ = os.Getenv("DOCK_CONSUMER_GROUP") }`,
 		"outbox knob":    `package main; import "os"; func f() { _ = os.Getenv("OUTBOX_BATCH") }`,

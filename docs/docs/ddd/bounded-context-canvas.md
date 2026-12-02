@@ -54,7 +54,7 @@ Own the last mile inside the building: staging, the outbound load, the physical 
 | Close, reopen, cancel, void | dock supervisors | REST command | | load and document decisions |
 | Missed-load sweep | a scheduler | REST command | | flag missed packages |
 | Reads and adherence report | any client | REST query | | |
-| `loads_at_risk`, `missed_loads` | agents | MCP query (read-only) | | |
+| `loads_at_risk`, `missed_loads`, `audit_load` (L2), `get_closure_checklist` | agents | MCP query (read-only) | | |
 
 ## Outbound communication
 

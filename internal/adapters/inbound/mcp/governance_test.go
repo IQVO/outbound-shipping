@@ -29,7 +29,11 @@ var writeVerbs = map[string]bool{
 }
 
 // wantTools is the complete, expected read-only tool set.
-var wantTools = []string{"get_bill_of_lading", "get_load", "list_loads", "loads_at_risk", "missed_loads"}
+var wantTools = []string{"audit_load", "get_bill_of_lading", "get_closure_checklist", "get_load", "list_loads", "loads_at_risk", "missed_loads"}
+
+// wantAuthority is the level a tool declares when it is not L1: audit_load
+// recommends (L2, ADR 0014).
+var wantAuthority = map[string]string{"audit_load": "L2"}
 
 // nounWhenNotFirst are tokens that are a write verb only in the leading
 // position of a tool name ("load_package") and a plain noun anywhere else
@@ -89,10 +93,11 @@ func TestGovernance_ToolSetIsPinnedAndHasNoWriteVerb(t *testing.T) {
 	}
 }
 
-// TestGovernance_EveryToolIsReadOnlyIdempotentClosedWorldL1: each tool is
-// annotated read-only, idempotent, closed-world, non-destructive and declares
-// authority level L1 in its tools/list _meta.
-func TestGovernance_EveryToolIsReadOnlyIdempotentClosedWorldL1(t *testing.T) {
+// TestGovernance_EveryToolIsReadOnlyIdempotentClosedWorldWithItsLevel: each
+// tool is annotated read-only, idempotent, closed-world, non-destructive and
+// declares its authority level in its tools/list _meta: L2 for audit_load,
+// L1 for every other tool.
+func TestGovernance_EveryToolIsReadOnlyIdempotentClosedWorldWithItsLevel(t *testing.T) {
 	tools := listTools(t)
 	if len(tools) == 0 {
 		t.Fatal("tools/list returned no tool")
@@ -115,8 +120,12 @@ func TestGovernance_EveryToolIsReadOnlyIdempotentClosedWorldL1(t *testing.T) {
 		if a.DestructiveHint != nil && *a.DestructiveHint {
 			t.Errorf("tool %q is destructive", tool.Name)
 		}
-		if lvl, _ := tool.Meta[authorityMetaKey].(string); lvl != authorityL1 {
-			t.Errorf("tool %q authority = %q, want %q", tool.Name, lvl, authorityL1)
+		want := authorityL1
+		if l, ok := wantAuthority[tool.Name]; ok {
+			want = l
+		}
+		if lvl, _ := tool.Meta[authorityMetaKey].(string); lvl != want {
+			t.Errorf("tool %q authority = %q, want %q", tool.Name, lvl, want)
 		}
 	}
 }

@@ -153,6 +153,9 @@ func buildDeps(databaseURL string) (inbounda2a.Deps, func(), error) {
 		Bols:  postgres.NewBolRepo(pool),
 		Board: postgres.NewBoardStore(pool),
 		Clock: system.Clock{},
+		// Read side only: Queries holds ports.AppointmentReader, so this
+		// binary can look an appointment up but never save one.
+		Appointments: postgres.NewAppointments(pool),
 	}
 	return inbounda2a.Deps{Reads: queries}, pool.Close, nil
 }
