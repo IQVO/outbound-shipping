@@ -23,6 +23,9 @@ type Queries struct {
 	Bols  ports.BolRepo
 	Board ports.BoardStore
 	Clock ports.Clock
+	// Appointments is the read side of the appointment copy; only AuditLoad
+	// and ClosureChecklist (docs/adr/0014) need it.
+	Appointments ports.AppointmentReader
 }
 
 // DefaultPageLimit and MaxPageLimit are the fleet pagination bounds (R7).
