@@ -93,6 +93,7 @@ func TestMCPReadsWhatTheAPIWroteAndNeverWrites(t *testing.T) {
 			t.Fatalf("%s: err=%v text=%q", name, err, textOf(res))
 		}
 		m, _ := res.StructuredContent.(map[string]any)
+		m = plainJSON(m) // numbers as float64 (go-sdk 1.9)
 		return m
 	}
 
