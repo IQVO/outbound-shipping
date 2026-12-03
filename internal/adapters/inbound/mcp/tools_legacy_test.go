@@ -203,8 +203,13 @@ func TestReadinessPrompt(t *testing.T) {
 	if !strings.Contains(text, "SITE-1") || !strings.Contains(text, "loads_at_risk") || !strings.Contains(text, "read-only") {
 		t.Errorf("prompt text = %q", text)
 	}
-	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: readinessPrompt, Arguments: map[string]string{}}); err == nil || !strings.Contains(err.Error(), "invalid-site-id") {
+	// go-sdk 1.9 rejects a missing required argument at the protocol level; an
+	// empty value still reaches the handler's own validation.
+	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: readinessPrompt, Arguments: map[string]string{}}); err == nil || !strings.Contains(err.Error(), "missing required argument") {
 		t.Errorf("prompt without site_id: err = %v", err)
+	}
+	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: readinessPrompt, Arguments: map[string]string{"site_id": ""}}); err == nil || !strings.Contains(err.Error(), "invalid-site-id") {
+		t.Errorf("prompt with an empty site_id: err = %v", err)
 	}
 }
 
