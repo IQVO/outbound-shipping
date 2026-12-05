@@ -12,6 +12,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -76,6 +78,11 @@ func TestNewRouter_EmitsStandardHTTPServerMetrics(t *testing.T) {
 		t.Fatalf("GET /healthz = %d %q, want 200 {\"status\":\"ok\"}", rec.Code, rec.Body)
 	}
 
+	// /healthz passes through the duration middleware unrecorded (probe
+	// noise), so exercise a real route to see the standard metrics.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &rm); err != nil {
 		t.Fatalf("collect metrics: %v", err)
@@ -97,7 +104,21 @@ func TestNewRouter_EmitsStandardHTTPServerMetrics(t *testing.T) {
 	if !found {
 		t.Fatal("http.server.request.duration not emitted by the MCP router")
 	}
-	if route != "/healthz" {
-		t.Errorf("http.route = %q, want /healthz", route)
+	if route != "/mcp" {
+		t.Errorf("http.route = %q, want /mcp", route)
+	}
+}
+
+func TestNewRouter_DoesNotTraceTheLivenessProbe(t *testing.T) {
+	tp := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(tp) })
+	recorder := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+
+	router := newRouter(http.NotFoundHandler(), nil, "outbound-shipping-mcp")
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	if spans := recorder.Ended(); len(spans) != 0 {
+		t.Fatalf("/healthz produced %d spans, want none: probes must stay out of traces", len(spans))
 	}
 }

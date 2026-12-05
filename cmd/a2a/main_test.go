@@ -241,6 +241,11 @@ func TestNewRouter_EmitsStandardHTTPServerMetrics(t *testing.T) {
 		t.Fatalf("GET /healthz = %d %q", rec.Code, rec.Body)
 	}
 
+	// /healthz passes through the duration middleware unrecorded (probe
+	// noise), so exercise a real route to see the standard metrics.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/agent-card.json", nil))
+
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &rm); err != nil {
 		t.Fatalf("collect: %v", err)

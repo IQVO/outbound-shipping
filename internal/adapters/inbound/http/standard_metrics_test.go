@@ -165,7 +165,7 @@ func TestRouter_SpanNameIsTheRoutePatternAndKindServer(t *testing.T) {
 func TestRouter_RequestLogIsWrittenUnderTheRequestSpan(t *testing.T) {
 	router, recorder, logHandler := tracedRouter(t)
 
-	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/loads/load-CARDINALITY-3", nil))
 
 	spans := recorder.Ended()
 	if len(spans) != 1 {
