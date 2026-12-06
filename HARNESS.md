@@ -53,7 +53,6 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `arch-test` (`internal/architecture` fitness tests) | architecture fitness | computational | PR, push to develop/main | yes | seconds |
 | `trivy-scan` (image built from `Dockerfile`) | maintainability | computational | PR | yes (CRITICAL/HIGH with a fix) | minutes |
 | `CodeQL` (`codeql.yml`) | maintainability | computational | PR, push, weekly schedule | yes (conversation resolution) | minutes |
-| AI review (`ai-review.yml`, needs `ANTHROPIC_API_KEY`) | maintainability | **inferential** | PR into develop | no (advisory) | API spend |
 | `/code-review`, `/architecture-review`, `/domain-review` (`.claude/agents/`) | architecture fitness / behaviour | **inferential** | invoked by hand | no | LLM cost per invocation |
 
 Every row above is a job in this repo's `.github/workflows/` or a target in its `Makefile`; a sensor not listed here does not run in outbound-shipping.
@@ -335,7 +334,6 @@ v3 makes the guides LOAD and puts sensors INSIDE the agent loop, for Claude Code
 | Fast gate | `make check-fast` (fmt-check, vet, arch-test, tests of changed packages) | seconds | Stop hook, before "done" |
 | Guide freshness | `scripts/harness/guide_lint.py` / `make guide-lint` (CI job `guide-lint`) | CPU, ms | PR |
 | Red-sensor loop | `scripts/harness/red_issue.py` steps in scheduled jobs -> `harness:red` issue | none | weekly |
-| Advisory AI review | `.github/workflows/ai-review.yml` (needs `ANTHROPIC_API_KEY`; no-ops without it) | API spend | PR into develop |
 | Health report | `scripts/harness-health.py` (does it WORK: skills load, hooks wired, scheduled runs green) | gh calls | weekly cron |
 
 Rules live ONLY in `hook.py`; the three adapters translate events and cannot drift. The hooks block
