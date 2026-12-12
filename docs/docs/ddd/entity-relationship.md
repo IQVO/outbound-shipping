@@ -94,6 +94,15 @@ erDiagram
         text door_code
         text appointment_id
     }
+    trailer_departures {
+        text site_id PK
+        text trailer_id PK
+        timestamptz departed_at PK
+        text seal_number
+        text event_id
+        timestamptz recorded_at
+        timestamptz consumed_at
+    }
     load_board {
         text load_id PK
         text site_id
@@ -148,6 +157,7 @@ Some columns are omitted for readability (`created_at`/`updated_at`, `dataschema
 | `zones`, `locations` | local copy of staging locations | PK `zone_id`, `location_code`; a location's site is its zone's site; empty `role` means Storage | layout consumer |
 | `dock_appointments` | local copy of appointments acted on | PK `appointment_id`; carrier and SCAC read back at ship-confirm | dock consumer |
 | `door_work_completions` | copy of `DoorWorkCompleted` | PK `(trailer_id, completed_at)` | yard consumer |
+| `trailer_departures` | copy of `TrailerDeparted` for attached trailers ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)) | PK `(site_id, trailer_id, departed_at)`; `consumed_at` null until a ship-confirm used it | `OnDeparture` (record), `CloseLoad` and `OnDeparture` (consume) |
 | `load_board` | LoadBoardView projection | PK `load_id`; index `(site_id, operating_date, cpt_id)` for the report | analytics consumer |
 | `outbox_events` | transactional outbox | PK `id`; `UNIQUE (event_id, topic)`; partial index of unpublished rows | use cases (insert), relay (drain) |
 | `processed_events` | inbox | PK `(consumer, event_id)` | every consumer |

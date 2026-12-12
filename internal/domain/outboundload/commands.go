@@ -34,7 +34,7 @@ func Plan(in PlanInput) (*OutboundLoad, []Event, error) {
 	l := &OutboundLoad{
 		id: in.LoadID, site: in.Site, cpt: in.Cpt, operatingDate: in.OperatingDate,
 		shipMethod: in.ShipMethod, cutoff: in.Cutoff.UTC(), state: StatePlanned,
-		version: 1,
+		version: 1, createdAt: in.At.UTC(),
 	}
 	ev := LoadPlanned{
 		Header:        l.header(in.At),

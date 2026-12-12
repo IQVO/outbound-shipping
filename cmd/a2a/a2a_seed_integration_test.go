@@ -128,11 +128,13 @@ func seedOverTheApplicationsOwnUseCases(t *testing.T, url string) *seeded {
 			t.Fatalf("load %s: %v", p, err)
 		}
 	}
-	closeLoad := &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Sink: sink, Clock: clock}
+	departures := postgres.NewDepartures(pool)
+	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids}
+	closeLoad := &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	if _, err := closeLoad.Handle(ctx, shared.LoadID(s.shipLoad), nil); err != nil {
 		t.Fatalf("close load: %v", err)
 	}
-	depart := &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids, Clock: clock}
+	depart := &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	must(t, "depart", outcome(depart.Handle(ctx, "seed-depart", usecases.Departure{
 		TrailerID: seedTrailer, Site: seedSite, SealNumber: seedSeal, DepartedAt: s.departedAt,
 	})))

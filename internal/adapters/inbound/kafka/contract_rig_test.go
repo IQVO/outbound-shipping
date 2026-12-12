@@ -90,7 +90,9 @@ func newContractRig(t *testing.T) *contractRig {
 		Dock:     &usecases.DockTrailer{Intake: intake, Loads: r.loads, Sink: sink, Clock: clock},
 		DoorWork: &usecases.RecordDoorWork{Intake: intake, Copies: r.appts},
 		Depart: &usecases.OnDeparture{Intake: intake, Loads: r.loads, Packages: r.pkgs,
-			Bols: r.bols, Copies: r.appts, Sink: sink, IDs: ids, Clock: clock},
+			Departures: memory.NewDepartures(),
+			Confirmer:  &usecases.ShipConfirmer{Loads: r.loads, Packages: r.pkgs, Bols: r.bols, Copies: r.appts, Sink: sink, IDs: ids},
+			Sink:       sink, Clock: clock},
 	}, logger)
 	r.cpt = CptHandlers(CptUseCases{
 		Apply: &usecases.ApplyCptSchedule{Intake: intake, Copies: r.copies},

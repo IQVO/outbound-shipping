@@ -68,6 +68,7 @@ type OutboundLoad struct {
 	shortShips    []shared.ShortShip
 	packageCount  int
 	version       int64
+	createdAt     time.Time
 	events        []Event
 }
 
@@ -87,6 +88,10 @@ type RehydrateParams struct {
 	ShortShips    []shared.ShortShip
 	PackageCount  int
 	Version       int64
+	// CreatedAt is when the load was planned. Zero means unknown (rows
+	// written before it was carried): a use case then skips any guard that
+	// compares against it.
+	CreatedAt time.Time
 }
 
 // validStates are the states Rehydrate accepts.
@@ -121,7 +126,7 @@ func Rehydrate(p RehydrateParams) (*OutboundLoad, error) {
 		shipMethod: p.ShipMethod, cutoff: p.Cutoff.UTC(), state: p.State,
 		door: p.Door, trailer: p.Trailer, appointment: p.Appointment,
 		shortShips: slices.Clone(p.ShortShips), packageCount: p.PackageCount,
-		version: p.Version,
+		version: p.Version, createdAt: p.CreatedAt.UTC(),
 	}, nil
 }
 
@@ -184,6 +189,11 @@ func (l *OutboundLoad) ShortShips() []shared.ShortShip { return slices.Clone(l.s
 
 // PackageCount returns the loaded package count recorded at close.
 func (l *OutboundLoad) PackageCount() int { return l.packageCount }
+
+// CreatedAt is when the load was planned (zero when unknown). The ship-confirm
+// step uses it to ignore a remembered departure that predates the load
+// (a reused trailer).
+func (l *OutboundLoad) CreatedAt() time.Time { return l.createdAt }
 
 // Version returns the aggregate version.
 func (l *OutboundLoad) Version() int64 { return l.version }

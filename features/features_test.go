@@ -128,7 +128,8 @@ func newService() *service {
 	copies, appts := memory.NewCopies(), memory.NewAppointments()
 	processed := memory.NewProcessedEventRepo()
 	rec := memory.NewOutboxRecorder()
-	uow := memory.NewUnitOfWork(copies, processed, rec)
+	departures := memory.NewDepartures()
+	uow := memory.NewUnitOfWork(copies, processed, rec, departures)
 	sink := events.NewSink(rec)
 	clock := clockStub{t: bddDock}
 	ids := &seqIDs{}
@@ -147,12 +148,13 @@ func newService() *service {
 	s.divert = &usecases.DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	s.book = &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	s.dock = &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
-	s.depart = &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: s.bols, Copies: appts, Sink: sink, IDs: ids, Clock: clock}
+	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: s.bols, Copies: appts, Sink: sink, IDs: ids}
+	s.depart = &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	s.applyCpt = &usecases.ApplyCptSchedule{Intake: intake, Copies: copies}
 	s.applyLay = &usecases.ApplyLayout{Intake: intake, Copies: copies}
 	s.stage = &usecases.StagePackage{UoW: uow, Pkgs: pkgs, Layout: copies, Sink: sink, Clock: clock}
 	s.loadPkg = &usecases.LoadPackage{UoW: uow, Pkgs: pkgs, Loads: loads, Sink: sink, Clock: clock}
-	s.closeCmd = &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Sink: sink, Clock: clock}
+	s.closeCmd = &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	s.sweep = &usecases.SweepMissedLoads{UoW: uow, Pkgs: pkgs, Sink: sink, Clock: clock}
 	s.wireRules(uow, sink, clock, intake)
 	return s
@@ -462,6 +464,14 @@ func registerScanSteps(sc *godog.ScenarioContext, w *world) {
 			return err
 		})
 
+	sc.Step(`^the supervisor reopens the load$`, func() error {
+		if err := w.resolveLoad(w.ctx); err != nil {
+			return err
+		}
+		_, err := w.svc.reopen.Handle(w.ctx, w.loadID)
+		return err
+	})
+
 	sc.Step(`^the cutoff sweep runs at the cutoff$`, func() error {
 		_, _, err := w.svc.sweep.Handle(w.ctx, "SITE-1", bddCutoff)
 		return err
@@ -578,6 +588,21 @@ func registerPublicationPayloadAssertions(sc *godog.ScenarioContext, w *world) {
 			row, _ := listed[0].(map[string]any)
 			if got := row["order_id"]; got != order {
 				return fmt.Errorf("confirmed order = %v, want %s", got, order)
+			}
+			return nil
+		})
+
+	sc.Step(`^the "([^"]*)" event carries seal "([^"]*)" and departure time "([^"]*)"$`,
+		func(event, seal, departedAt string) error {
+			data := w.firstPayload(event)
+			if data == nil {
+				return fmt.Errorf("no %s published to inspect", event)
+			}
+			if got, _ := data["seal_number"].(string); got != seal {
+				return fmt.Errorf("%s seal = %q, want %q", event, got, seal)
+			}
+			if got, _ := data["departed_at"].(string); got != departedAt {
+				return fmt.Errorf("%s departed_at = %q, want %q", event, got, departedAt)
 			}
 			return nil
 		})

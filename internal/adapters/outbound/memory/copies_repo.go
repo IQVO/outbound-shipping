@@ -315,3 +315,23 @@ func (b *boardRows) upsert(id shared.LoadID, mut func(*repository.LoadBoardRow))
 	mut(row)
 	b.put(row)
 }
+
+// Snapshot implements Snapshotter (bills of lading roll back with the unit
+// of work).
+func (r *BolRepo) Snapshot() func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rows := make(map[shared.BolNumber]*billoflading.BillOfLading, len(r.rows))
+	for n, b := range r.rows {
+		rows[n] = b
+	}
+	byLoad := make(map[shared.LoadID]shared.BolNumber, len(r.byLoad))
+	for l, n := range r.byLoad {
+		byLoad[l] = n
+	}
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.rows, r.byLoad = rows, byLoad
+	}
+}

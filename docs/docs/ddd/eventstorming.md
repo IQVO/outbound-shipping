@@ -54,7 +54,7 @@ Alternative and exception lanes (all are events or commands in the code):
 | Reopen | `ReopenLoad` then `LoadReopened` (load back to `LOADING`) |
 | Cancel | `CancelLoad` then `LoadCancelled` (only a planned load with no packages) |
 | Diversion | external `PackageDiverted`, policy DropDiverted, package `SHORT_SHIPPED` (no event) |
-| Early departure | external `TrailerDeparted` on a `LOADING` load, policy FlagDepartureWithoutClose, `PackageMissedLoad` per package |
+| Early departure | external `TrailerDeparted` on a `LOADING` load, policy FlagDepartureWithoutClose, `PackageMissedLoad` per package; the departure is remembered and the close confirms the load ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)) |
 | Cutoff passes | `SweepMissedLoads` command (a scheduler), policy SweepMissedLoad, `PackageMissedLoad` per package |
 | Void | `VoidBillOfLading` then `BillOfLadingVoided` |
 

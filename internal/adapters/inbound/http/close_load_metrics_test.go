@@ -49,6 +49,13 @@ func (noPackages) ListByLoad(context.Context, shared.LoadID, repository.PackageF
 	return nil, nil
 }
 
+// noDepartures remembers no departure: the close never ship-confirms here.
+type noDepartures struct{ ports.DepartureCopy }
+
+func (noDepartures) Latest(context.Context, shared.SiteID, shared.TrailerID) (repository.DepartureFact, bool, error) {
+	return repository.DepartureFact{}, false, nil
+}
+
 type discardSink struct{ ports.EventSink }
 
 func (discardSink) PublishLoadEvents(context.Context, ...outboundload.Event) error { return nil }
@@ -75,7 +82,7 @@ func closeRouter(t *testing.T, state outboundload.State, metrics ports.LoadMetri
 	server := &inboundhttp.Server{
 		Close: &usecases.CloseLoad{
 			UoW: inlineUoW{}, Loads: singleLoad{load: rehydrated(t, state)},
-			Pkgs: noPackages{}, Sink: discardSink{}, Clock: fixedClock{},
+			Pkgs: noPackages{}, Departures: noDepartures{}, Sink: discardSink{}, Clock: fixedClock{},
 		},
 		Metrics: metrics,
 	}
