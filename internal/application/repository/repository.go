@@ -106,6 +106,9 @@ type Appointment struct {
 	// the DockAppointmentBooked); zero when unknown. "The latest booking"
 	// is ordered by it, never by when this service received it.
 	BookedAt time.Time
+	// Cancelled is true once a DockAppointmentCancelled was applied: the
+	// copy is kept but never gives a door.
+	Cancelled bool
 }
 
 // AppointmentReschedule is one DockAppointmentRescheduled applied to the

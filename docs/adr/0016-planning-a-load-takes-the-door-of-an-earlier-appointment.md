@@ -41,9 +41,13 @@ copy, so the load stayed without a door until dock-scheduling published another 
    A cancelled copy is kept (its carrier stays readable) and never gives a door.
    - **Order:** a cancel or reschedule of an appointment the copy never saw leaves a tombstone row (CANCELLED,
      or BOOKED with the rescheduled door and window) at its version, so a later lower-version booking is not
-     applied; it only fills the fields the tombstone could not know (direction, cpt, carrier). `Save` reports
-     whether it applied, and `BookAppointment` is `Ignored` for an unapplied (older) booking, so an older replay
-     never re-assigns a live load either.
+     applied; it only fills the fields the tombstone could not know (direction, cpt, carrier, and the producer's
+     booking instant). A booking at the same version as an applied cancel is not applied either. `Save` reports
+     whether it applied; for an unapplied booking `BookAppointment` never uses the event's door. It re-reads the
+     copy: if the STORED copy is BOOKED, OUTBOUND and names a cpt, its door goes to every doorless PLANNED load
+     of that cpt whose run its window overlaps (`LoadDoorAssigned`, same unit of work), so a load that existed
+     before a reschedule-first, booking-late pair still gets the rescheduled door. A CANCELLED copy never gives
+     a door; otherwise the booking is `Ignored`.
 4. **Failure:** a failing lookup fails the whole manifestation, so the plan rolls back and the redelivery
    plans the load with its door.
 

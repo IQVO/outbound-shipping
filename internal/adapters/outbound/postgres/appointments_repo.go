@@ -25,8 +25,10 @@ func NewAppointments(pool *pgxpool.Pool) *Appointments { return &Appointments{po
 // Save implements ports.AppointmentCopy: an upsert as BOOKED, applied when
 // the stored copy is not newer (RowsAffected 1 on the guarded upsert). A
 // newer stored copy (a tombstone left by a cancel or reschedule that
-// arrived first) keeps its door, window, version and status; a second,
-// unguarded statement then fills only the fields it could not know.
+// arrived first), or a CANCELLED one at the same version, keeps its door,
+// window, version and status; a second, unguarded statement then fills only
+// the fields it could not know (booked_at only on a never-booked tombstone,
+// marked by direction = ”: SET reads the old row).
 // booked_at is the producer's booking instant; unknown (zero) takes now().
 func (a *Appointments) Save(ctx context.Context, ap repository.Appointment) (bool, error) {
 	q := queryFor(ctx, a.pool)
@@ -42,7 +44,8 @@ func (a *Appointments) Save(ctx context.Context, ap repository.Appointment) (boo
 		    window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end,
 		    version = EXCLUDED.version, booked_at = EXCLUDED.booked_at,
 		    status = 'BOOKED'
-		WHERE dock_appointments.version <= EXCLUDED.version`,
+		WHERE dock_appointments.version < EXCLUDED.version
+		   OR (dock_appointments.version = EXCLUDED.version AND dock_appointments.status <> 'CANCELLED')`,
 		ap.AppointmentID, ap.Site, ap.Direction, ap.DoorCode, ap.CptID,
 		ap.Carrier, ap.CarrierScac, ap.WindowStart, ap.WindowEnd, ap.Version,
 		optionalInstant(ap.BookedAt))
@@ -54,15 +57,25 @@ func (a *Appointments) Save(ctx context.Context, ap repository.Appointment) (boo
 	}
 	if _, err := q.Exec(ctx, `
 		UPDATE dock_appointments SET
+		    booked_at = CASE WHEN direction = '' THEN COALESCE($6, booked_at) ELSE booked_at END,
 		    direction = CASE WHEN direction = '' THEN $2 ELSE direction END,
 		    cpt_id = CASE WHEN cpt_id = '' THEN $3 ELSE cpt_id END,
 		    carrier = CASE WHEN carrier = '' THEN $4 ELSE carrier END,
 		    carrier_scac = CASE WHEN carrier_scac = '' THEN $5 ELSE carrier_scac END
 		WHERE appointment_id = $1`,
-		ap.AppointmentID, ap.Direction, ap.CptID, ap.Carrier, ap.CarrierScac); err != nil {
+		ap.AppointmentID, ap.Direction, ap.CptID, ap.Carrier, ap.CarrierScac, optionalInstant(ap.BookedAt)); err != nil {
 		return false, fmt.Errorf("fill appointment %s: %w", ap.AppointmentID, err)
 	}
 	return false, nil
+}
+
+// instantOrZero maps SQL NULL (a cancel tombstone carries no window) to the
+// zero instant, the "unset" the rest of the service reads.
+func instantOrZero(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 // optionalInstant maps an unknown (zero) instant to SQL NULL.
@@ -109,19 +122,23 @@ func (a *Appointments) Cancel(ctx context.Context, c repository.AppointmentCance
 
 // Get implements ports.AppointmentCopy.
 func (a *Appointments) Get(ctx context.Context, id shared.AppointmentID) (repository.Appointment, bool, error) {
-	var ap repository.Appointment
+	var (
+		ap         repository.Appointment
+		start, end *time.Time
+	)
 	err := queryFor(ctx, a.pool).QueryRow(ctx, `
 		SELECT appointment_id, site_id, direction, door_code, cpt_id, carrier,
-		       carrier_scac, window_start, window_end, version
+		       carrier_scac, window_start, window_end, version, status = 'CANCELLED'
 		FROM dock_appointments WHERE appointment_id = $1`, id).
 		Scan(&ap.AppointmentID, &ap.Site, &ap.Direction, &ap.DoorCode, &ap.CptID,
-			&ap.Carrier, &ap.CarrierScac, &ap.WindowStart, &ap.WindowEnd, &ap.Version)
+			&ap.Carrier, &ap.CarrierScac, &start, &end, &ap.Version, &ap.Cancelled)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return repository.Appointment{}, false, nil
 		}
 		return repository.Appointment{}, false, fmt.Errorf("scan appointment %s: %w", id, err)
 	}
+	ap.WindowStart, ap.WindowEnd = instantOrZero(start), instantOrZero(end)
 	return ap, true, nil
 }
 
@@ -132,7 +149,10 @@ func (a *Appointments) LatestLiveOutboundForCpt(ctx context.Context, site shared
 	if cpt == "" {
 		return repository.Appointment{}, false, nil
 	}
-	var ap repository.Appointment
+	var (
+		ap         repository.Appointment
+		start, end *time.Time
+	)
 	err := queryFor(ctx, a.pool).QueryRow(ctx, `
 		SELECT appointment_id, site_id, direction, door_code, cpt_id, carrier,
 		       carrier_scac, window_start, window_end, version, booked_at
@@ -144,13 +164,14 @@ func (a *Appointments) LatestLiveOutboundForCpt(ctx context.Context, site shared
 		ORDER BY booked_at DESC, appointment_id DESC
 		LIMIT 1`, site, cpt, now, cutoff, time.Time{}).
 		Scan(&ap.AppointmentID, &ap.Site, &ap.Direction, &ap.DoorCode, &ap.CptID,
-			&ap.Carrier, &ap.CarrierScac, &ap.WindowStart, &ap.WindowEnd, &ap.Version, &ap.BookedAt)
+			&ap.Carrier, &ap.CarrierScac, &start, &end, &ap.Version, &ap.BookedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return repository.Appointment{}, false, nil
 		}
 		return repository.Appointment{}, false, fmt.Errorf("latest appointment of %s/%s: %w", site, cpt, err)
 	}
+	ap.WindowStart, ap.WindowEnd = instantOrZero(start), instantOrZero(end)
 	return ap, true, nil
 }
 

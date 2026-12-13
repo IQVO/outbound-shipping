@@ -123,7 +123,7 @@ DropDiverted. An `EXPECTED` or `STAGED` package becomes `SHORT_SHIPPED` with rea
 ### BookAppointment: `DockAppointmentBooked`
 
 DoorFromAppointment. Always saves the appointment to the local copy. For an `OUTBOUND` appointment naming a `cpt_id`, assigns the door of that appointment to the first open load of `(site, cpt)` (`AssignDoor`, allowed while `PLANNED` or `LOADING`; a later appointment re-assigns).
-- **Ignored when:** the booking is older than the copy (a replay, or behind its own cancel or reschedule; the copy is not changed).
+- **Ignored when:** the booking is older than the copy (a replay, or behind its own cancel or reschedule; the copy is not changed), unless the stored copy it completed is BOOKED, OUTBOUND, names a cpt and has a live window: then its STORED door goes to the doorless PLANNED loads of that cpt (`LoadDoorAssigned`). A CANCELLED copy never gives a door.
 - **Ignored (copy still saved) when:** the appointment is inbound, names no cpt, or no open load of that cpt exists yet; in the last case `ExpectPackage` assigns the door from the saved copy when it plans the load ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)).
 - **Raises:** `LoadDoorAssigned`.
 

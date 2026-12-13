@@ -66,9 +66,7 @@ func (uc *RescheduleAppointment) Handle(ctx context.Context, eventID string, r A
 }
 
 func (uc *RescheduleAppointment) follow(ctx context.Context, l *outboundload.OutboundLoad, r AppointmentReschedule, now time.Time) error {
-	ended := !r.WindowEnd.IsZero() && r.WindowEnd.Before(now)
-	later := !r.WindowStart.IsZero() && r.WindowStart.After(l.Cutoff())
-	if ended || later {
+	if !windowLive(r.WindowStart, r.WindowEnd, now, l.Cutoff()) {
 		return unassignDoor(ctx, uc.Loads, uc.Sink, l, outboundload.UnassignAppointmentRescheduled, now)
 	}
 	if l.Door() == r.DoorCode {

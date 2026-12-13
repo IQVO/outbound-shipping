@@ -319,7 +319,7 @@ func shortName(eventType string) string {
 // with the projector's grid both ways).
 func selfAnalyticsTypes() []string {
 	entityOf := map[string]string{
-		"LoadPlanned": "outboundload", "LoadDoorAssigned": "outboundload",
+		"LoadPlanned": "outboundload", "LoadDoorAssigned": "outboundload", "LoadDoorUnassigned": "outboundload",
 		"LoadingStarted": "outboundload", "LoadClosed": "outboundload",
 		"LoadReopened": "outboundload", "LoadCancelled": "outboundload",
 		"ShipmentConfirmed": "outboundload",

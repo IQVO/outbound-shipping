@@ -27,7 +27,7 @@ func NewAppointments() *Appointments {
 }
 
 // Save implements ports.AppointmentCopy, the postgres twin: applied when
-// the stored copy is not newer; a newer stored copy (a tombstone) only gets
+// the stored copy is not newer (and not CANCELLED at the same version); a newer stored copy (a tombstone) only gets
 // the descriptive fields it could not know. An unknown BookedAt takes the
 // save instant.
 func (c *Appointments) Save(_ context.Context, a repository.Appointment) (bool, error) {
@@ -37,7 +37,7 @@ func (c *Appointments) Save(_ context.Context, a repository.Appointment) (bool, 
 		a.BookedAt = time.Now().UTC()
 	}
 	prev, ok := c.appointments[a.AppointmentID]
-	if ok && prev.Version > a.Version {
+	if ok && (prev.Version > a.Version || (prev.Version == a.Version && c.cancelled[a.AppointmentID])) {
 		c.appointments[a.AppointmentID] = fillBlanks(prev, a)
 		return false, nil
 	}
@@ -132,6 +132,7 @@ func (c *Appointments) Get(_ context.Context, id shared.AppointmentID) (reposito
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	a, ok := c.appointments[id]
+	a.Cancelled = c.cancelled[id]
 	return a, ok, nil
 }
 

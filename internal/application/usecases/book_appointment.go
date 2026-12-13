@@ -58,8 +58,9 @@ func (uc *BookAppointment) Handle(ctx context.Context, eventID string, a Appoint
 		}
 		if !applied {
 			// An older version than the copy holds (a replay, or a booking
-			// behind its own cancel or reschedule): not the live state.
-			return OutcomeIgnored, nil
+			// behind its own cancel or reschedule): the event is not the
+			// live state, but the copy it completed may be.
+			return uc.assignStoredDoor(ctx, a.AppointmentID)
 		}
 		if a.Direction != "OUTBOUND" || a.CptID == "" {
 			return OutcomeIgnored, nil
@@ -95,4 +96,40 @@ func assignDoorFrom(ctx context.Context, loads ports.LoadRepo, sink ports.EventS
 		return err
 	}
 	return sink.PublishLoadEvents(ctx, load.PullEvents()...)
+}
+
+// assignStoredDoor runs when a booking was not applied because the copy is
+// newer (a reschedule consumed first left a tombstone this booking just
+// completed). If the STORED copy is BOOKED, OUTBOUND and names a cpt, its
+// door goes to every doorless PLANNED load of that cpt whose run its window
+// overlaps, through the same assignDoorFrom, in the caller's unit of work.
+// A CANCELLED copy never gives a door.
+func (uc *BookAppointment) assignStoredDoor(ctx context.Context, id shared.AppointmentID) (Outcome, error) {
+	stored, ok, err := uc.Copies.Get(ctx, id)
+	if err != nil || !ok || stored.Cancelled || stored.Direction != "OUTBOUND" || stored.CptID == "" {
+		return ignoredUnless(false, err)
+	}
+	loads, err := uc.Loads.ListOpenByCpt(ctx, stored.Site, stored.CptID)
+	if err != nil {
+		return "", err
+	}
+	now := uc.Clock.Now()
+	assigned := false
+	for _, l := range loads {
+		if l.Door() != "" || l.State() != outboundload.StatePlanned || !windowLive(stored.WindowStart, stored.WindowEnd, now, l.Cutoff()) {
+			continue
+		}
+		if err := assignDoorFrom(ctx, uc.Loads, uc.Sink, l, stored.AppointmentID, stored.DoorCode, now); err != nil {
+			return "", err
+		}
+		assigned = true
+	}
+	return ignoredUnless(assigned, nil)
+}
+
+// windowLive reports whether an appointment window overlaps a load's run
+// [now, cutoff]: not ended before now, not starting after the cutoff; an
+// unset bound never excludes (the lookup's rule).
+func windowLive(start, end, now, cutoff time.Time) bool {
+	return (end.IsZero() || !end.Before(now)) && (start.IsZero() || !start.After(cutoff))
 }

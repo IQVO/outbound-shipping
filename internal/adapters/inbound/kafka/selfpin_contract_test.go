@@ -21,7 +21,7 @@ import (
 // exactly the cross-product of the documented event names x the three
 // entities — a deliberate superset (the fold claims and ignores names an
 // entity never raises; analytics_consumer.go documents why), so the wire
-// documents 13 pairs while the grid routes 39.
+// documents 14 pairs while the grid routes 42.
 func TestSelfPinMatchesTheProjectorGridBothWays(t *testing.T) {
 	doc := loadPin(t, selfPin)
 	handled := AnalyticsHandlers(ProjectorUseCases{}, discardLogger())

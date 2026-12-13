@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/memory"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"
 	"github.com/claudioed/outbound-shipping/internal/application/repository"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
@@ -152,6 +153,10 @@ func TestAppointmentTombstonesBlockALateLowerVersionBooking(t *testing.T) {
 	if ok, err := c.a.Cancel(ctx, repository.AppointmentCancel{AppointmentID: "appt-c", Site: "S1", DoorCode: "D01", Version: 2}); err != nil || !ok {
 		t.Fatalf("tombstone cancel applied=%v err=%v", ok, err)
 	}
+	// A cancel tombstone carries no window (NULL): it still reads back.
+	if got, ok, err := c.a.Get(ctx, "appt-c"); err != nil || !ok || !got.Cancelled || !got.WindowStart.IsZero() || got.DoorCode != "D01" {
+		t.Fatalf("cancel tombstone Get = %+v ok=%v err=%v", got, ok, err)
+	}
 	if ok, err := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-r", Site: "S1", DoorCode: "D09",
 		WindowStart: w, WindowEnd: end, Version: 2}); err != nil || !ok {
 		t.Fatalf("tombstone reschedule applied=%v err=%v", ok, err)
@@ -173,5 +178,68 @@ func TestAppointmentTombstonesBlockALateLowerVersionBooking(t *testing.T) {
 	if applied, err := c.a.Save(ctx, repository.Appointment{AppointmentID: "appt-n", Site: "S1", Direction: "OUTBOUND",
 		DoorCode: "D02", CptID: "cpt-1600", Version: 1}); err != nil || !applied {
 		t.Fatalf("a fresh booking applied=%v err=%v", applied, err)
+	}
+}
+
+// The late booking fills a reschedule tombstone's booked_at with the
+// producer's instant in both twins, so "the latest booking" is the same
+// appointment in Postgres and in memory.
+func TestALateBookingFillsTheTombstonesBookedAtInBothTwins(t *testing.T) {
+	ctx := context.Background()
+	pg := postgres.NewAppointments(pgtest.NewPool(t))
+	mem := memory.NewAppointments()
+	w, end := apptWindow, apptWindow.Add(2*time.Hour)
+	resched := repository.AppointmentReschedule{AppointmentID: "appt-r", Site: "S1", DoorCode: "D09", WindowStart: w, WindowEnd: end, Version: 2}
+	late := repository.Appointment{AppointmentID: "appt-r", Site: "S1", Direction: "OUTBOUND", DoorCode: "D01", CptID: "cpt-1600",
+		WindowStart: w, WindowEnd: end, Version: 1, BookedAt: w.Add(-time.Hour)}
+	later := repository.Appointment{AppointmentID: "appt-a", Site: "S1", Direction: "OUTBOUND", DoorCode: "D02", CptID: "cpt-1600",
+		WindowStart: w, WindowEnd: end, Version: 1, BookedAt: w}
+	for _, twin := range []interface {
+		Reschedule(context.Context, repository.AppointmentReschedule) (bool, error)
+		Save(context.Context, repository.Appointment) (bool, error)
+	}{pg, mem} {
+		if _, err := twin.Reschedule(ctx, resched); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range []repository.Appointment{late, later} {
+			if _, err := twin.Save(ctx, a); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	lp, _, _ := pg.LatestLiveOutboundForCpt(ctx, "S1", "cpt-1600", w, end)
+	lm, _, _ := mem.LatestLiveOutboundForCpt(ctx, "S1", "cpt-1600", w, end)
+	if lp.AppointmentID != "appt-a" || lm.AppointmentID != "appt-a" {
+		t.Fatalf("latest booked: postgres=%s (booked_at %v) memory=%s (booked_at %v), want appt-a in both (booked after appt-r)",
+			lp.AppointmentID, lp.BookedAt, lm.AppointmentID, lm.BookedAt)
+	}
+	if !lp.BookedAt.Equal(w) {
+		t.Fatalf("postgres booked_at=%v, want the producer instant %v", lp.BookedAt, w)
+	}
+}
+
+// A booking at the same version as an applied cancel is not applied and
+// never revives the appointment.
+func TestAnEqualVersionBookingAfterACancelIsNotApplied(t *testing.T) {
+	ctx := context.Background()
+	c := apptCopy{t: t, a: postgres.NewAppointments(pgtest.NewPool(t))}
+	w, end := apptWindow, apptWindow.Add(2*time.Hour)
+	c.save("appt-e", "S1", "OUTBOUND", "D01", "cpt-1600", 1, w.Add(-time.Hour), w, end)
+	if _, err := c.a.Cancel(ctx, repository.AppointmentCancel{AppointmentID: "appt-e", Site: "S1", Version: 2}); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := c.a.Save(ctx, repository.Appointment{AppointmentID: "appt-e", Site: "S1", Direction: "OUTBOUND",
+		DoorCode: "D01", CptID: "cpt-1600", WindowStart: w, WindowEnd: end, Version: 2})
+	if err != nil || applied {
+		t.Fatalf("equal-version booking after the cancel applied=%v err=%v", applied, err)
+	}
+	if _, live := c.latest("S1", "cpt-1600", w, end); live {
+		t.Fatal("an equal-version booking revived a cancelled appointment")
+	}
+	// A re-delivered booking at an equal version of a BOOKED copy still applies.
+	c.save("appt-f", "S1", "OUTBOUND", "D03", "cpt-1600", 1, w, w, end)
+	if applied, _ := c.a.Save(ctx, repository.Appointment{AppointmentID: "appt-f", Site: "S1", Direction: "OUTBOUND",
+		DoorCode: "D03", CptID: "cpt-1600", WindowStart: w, WindowEnd: end, Version: 1, BookedAt: w}); !applied {
+		t.Fatal("an equal-version booking of a BOOKED copy was not applied")
 	}
 }
