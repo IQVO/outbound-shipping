@@ -229,7 +229,8 @@ channels:
         `cpt_id` assigns the door to the open load of that (site, cpt,
         date, ship method), if one exists when the event arrives; a later
         appointment for the same cpt re-assigns and the change is published
-        as `LoadDoorAssigned` again.
+        as `LoadDoorAssigned` again. An appointment that arrives before its
+        load is kept, and planning the load assigns its door (ADR 0016).
       tags:
         - name: consumed
       message:
