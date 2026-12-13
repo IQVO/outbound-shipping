@@ -47,13 +47,19 @@ func (uc *BookAppointment) Handle(ctx context.Context, eventID string, a Appoint
 		if a.AppointmentID == "" || a.Site == "" || a.DoorCode == "" || a.Direction == "" || a.Version < 1 {
 			return "", invalidf("appointment needs id, site, direction, door and version")
 		}
-		if err := uc.Copies.Save(ctx, repository.Appointment{
+		applied, err := uc.Copies.Save(ctx, repository.Appointment{
 			AppointmentID: a.AppointmentID, Site: a.Site, Direction: a.Direction,
 			DoorCode: a.DoorCode, CptID: a.CptID, Carrier: a.Carrier,
 			CarrierScac: a.CarrierScac, WindowStart: a.WindowStart,
 			WindowEnd: a.WindowEnd, Version: a.Version, BookedAt: a.BookedAt,
-		}); err != nil {
+		})
+		if err != nil {
 			return "", err
+		}
+		if !applied {
+			// An older version than the copy holds (a replay, or a booking
+			// behind its own cancel or reschedule): not the live state.
+			return OutcomeIgnored, nil
 		}
 		if a.Direction != "OUTBOUND" || a.CptID == "" {
 			return OutcomeIgnored, nil

@@ -26,21 +26,45 @@ func NewAppointments() *Appointments {
 	}
 }
 
-// Save implements ports.AppointmentCopy: an upsert as BOOKED unless the
-// stored copy is at a newer version; an unknown BookedAt takes the save
-// instant (the postgres twin's now()).
-func (c *Appointments) Save(_ context.Context, a repository.Appointment) error {
+// Save implements ports.AppointmentCopy, the postgres twin: applied when
+// the stored copy is not newer; a newer stored copy (a tombstone) only gets
+// the descriptive fields it could not know. An unknown BookedAt takes the
+// save instant.
+func (c *Appointments) Save(_ context.Context, a repository.Appointment) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if prev, ok := c.appointments[a.AppointmentID]; ok && prev.Version > a.Version {
-		return nil
-	}
 	if a.BookedAt.IsZero() {
 		a.BookedAt = time.Now().UTC()
 	}
+	prev, ok := c.appointments[a.AppointmentID]
+	if ok && prev.Version > a.Version {
+		c.appointments[a.AppointmentID] = fillBlanks(prev, a)
+		return false, nil
+	}
 	c.appointments[a.AppointmentID] = a
 	delete(c.cancelled, a.AppointmentID)
-	return nil
+	return true, nil
+}
+
+// fillBlanks keeps stored's door, window, version and status, and takes
+// from a only what stored never knew.
+func fillBlanks(stored, a repository.Appointment) repository.Appointment {
+	if stored.Direction == "" {
+		stored.Direction = a.Direction
+	}
+	if stored.CptID == "" {
+		stored.CptID = a.CptID
+	}
+	if stored.Carrier == "" {
+		stored.Carrier = a.Carrier
+	}
+	if stored.CarrierScac == "" {
+		stored.CarrierScac = a.CarrierScac
+	}
+	if stored.BookedAt.IsZero() {
+		stored.BookedAt = a.BookedAt
+	}
+	return stored
 }
 
 // Reschedule implements ports.AppointmentCopy.
@@ -48,8 +72,11 @@ func (c *Appointments) Reschedule(_ context.Context, r repository.AppointmentRes
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	a, ok := c.appointments[r.AppointmentID]
-	if !ok || a.Version >= r.Version {
+	if ok && a.Version >= r.Version {
 		return false, nil
+	}
+	if !ok {
+		a = repository.Appointment{AppointmentID: r.AppointmentID, Site: r.Site}
 	}
 	a.DoorCode, a.WindowStart, a.WindowEnd, a.Version = r.DoorCode, r.WindowStart, r.WindowEnd, r.Version
 	c.appointments[r.AppointmentID] = a
@@ -57,16 +84,19 @@ func (c *Appointments) Reschedule(_ context.Context, r repository.AppointmentRes
 }
 
 // Cancel implements ports.AppointmentCopy.
-func (c *Appointments) Cancel(_ context.Context, id shared.AppointmentID, version int64) (bool, error) {
+func (c *Appointments) Cancel(_ context.Context, x repository.AppointmentCancel) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	a, ok := c.appointments[id]
-	if !ok || a.Version >= version {
+	a, ok := c.appointments[x.AppointmentID]
+	if ok && a.Version >= x.Version {
 		return false, nil
 	}
-	a.Version = version
-	c.appointments[id] = a
-	c.cancelled[id] = true
+	if !ok {
+		a = repository.Appointment{AppointmentID: x.AppointmentID, Site: x.Site, DoorCode: x.DoorCode}
+	}
+	a.Version = x.Version
+	c.appointments[x.AppointmentID] = a
+	c.cancelled[x.AppointmentID] = true
 	return true, nil
 }
 

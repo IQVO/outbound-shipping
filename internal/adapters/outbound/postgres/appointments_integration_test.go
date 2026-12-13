@@ -22,7 +22,7 @@ type apptCopy struct {
 
 func (c apptCopy) save(id, site, dir, door, cpt string, v int64, bookedAt time.Time, start, end time.Time) {
 	c.t.Helper()
-	if err := c.a.Save(context.Background(), repository.Appointment{AppointmentID: shared.AppointmentID(id),
+	if _, err := c.a.Save(context.Background(), repository.Appointment{AppointmentID: shared.AppointmentID(id),
 		Site: shared.SiteID(site), Direction: dir, DoorCode: shared.DoorCode(door), CptID: shared.CptID(cpt),
 		WindowStart: start, WindowEnd: end, Version: v, BookedAt: bookedAt}); err != nil {
 		c.t.Fatal(err)
@@ -128,10 +128,10 @@ func TestAppointmentCopyVersionGuardsRescheduleAndCancel(t *testing.T) {
 	if ok, _ := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-none", DoorCode: "D06", Version: 9}); ok {
 		t.Fatal("reschedule of an unknown appointment applied")
 	}
-	if ok, err := c.a.Cancel(ctx, "appt-1", 3); err != nil || ok {
+	if ok, err := c.a.Cancel(ctx, repository.AppointmentCancel{AppointmentID: "appt-1", Site: "S1", Version: 3}); err != nil || ok {
 		t.Fatalf("same-version cancel applied=%v err=%v", ok, err)
 	}
-	if ok, err := c.a.Cancel(ctx, "appt-1", 4); err != nil || !ok {
+	if ok, err := c.a.Cancel(ctx, repository.AppointmentCancel{AppointmentID: "appt-1", Site: "S1", Version: 4}); err != nil || !ok {
 		t.Fatalf("cancel applied=%v err=%v", ok, err)
 	}
 	if d, _ := c.latest("S1", "cpt-1600", w, end); d != "D02" {

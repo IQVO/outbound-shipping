@@ -47,6 +47,7 @@ own projector also folds every type from the analytics stream.
 |---|---|---|---|
 | `com.warehouse.wms.outbound-shipping.outboundload.LoadPlanned` | the first manifested package plans a load for its (site, cpt, date, ship method) | `{load_id, site_id, cpt_id, operating_date, ship_method, cutoff, version}` | analytics only |
 | `com.warehouse.wms.outbound-shipping.outboundload.LoadDoorAssigned` | an outbound dock appointment names the load's cpt | `{load_id, site_id, door_code, appointment_id, version}` | analytics only |
+| `com.warehouse.wms.outbound-shipping.outboundload.LoadDoorUnassigned` | a PLANNED load loses the door its appointment gave it (cancelled, or rescheduled out of the run; ADR 0016) | `{load_id, site_id, cpt_id, previous_door_code, appointment_id, reason, unassigned_at, version}` | analytics only |
 | `com.warehouse.wms.outbound-shipping.outboundload.LoadingStarted` | loading begins at a door with a docked trailer | `{load_id, site_id, door_code, trailer_id, started_at, version}` | yard-management |
 | `com.warehouse.wms.outbound-shipping.outboundload.LoadClosed` | every package is loaded or short-shipped with a reason | `{load_id, site_id, door_code, trailer_id, package_count, short_shipped_count, closed_at, version}` | yard-management |
 | `com.warehouse.wms.outbound-shipping.outboundload.LoadReopened` | a supervisor reopens a closed load | `{load_id, site_id, reopened_at, version}` | yard-management |

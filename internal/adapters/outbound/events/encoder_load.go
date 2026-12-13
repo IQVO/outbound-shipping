@@ -60,6 +60,17 @@ type loadDoorAssignedData struct {
 	Version       int64  `json:"version"`
 }
 
+type loadDoorUnassignedData struct {
+	LoadID        string `json:"load_id"`
+	SiteID        string `json:"site_id"`
+	CptID         string `json:"cpt_id"`
+	PreviousDoor  string `json:"previous_door_code"`
+	AppointmentID string `json:"appointment_id"`
+	Reason        string `json:"reason"`
+	UnassignedAt  string `json:"unassigned_at"`
+	Version       int64  `json:"version"`
+}
+
 type loadingStartedData struct {
 	LoadID    string `json:"load_id"`
 	SiteID    string `json:"site_id"`
@@ -127,6 +138,9 @@ func EncodeLoadEvent(id string, e outboundload.Event) ([]outbox.Message, error) 
 	case outboundload.LoadDoorAssigned:
 		data = loadDoorAssignedData{string(v.Load), string(v.Site),
 			string(v.DoorCode), string(v.AppointmentID), v.Version}
+	case outboundload.LoadDoorUnassigned:
+		data = loadDoorUnassignedData{string(v.Load), string(v.Site), string(v.CptID),
+			string(v.PreviousDoor), string(v.AppointmentID), v.Reason, ts(v.At), v.Version}
 	case outboundload.LoadingStarted:
 		data = loadingStartedData{string(v.Load), string(v.Site),
 			string(v.DoorCode), string(v.TrailerID), ts(v.StartedAt), v.Version}

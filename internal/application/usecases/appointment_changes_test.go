@@ -102,8 +102,9 @@ func TestARescheduleIntoAnotherRunGivesNoDoor(t *testing.T) {
 	}
 }
 
-// Version guards: a stale reschedule or cancel, and one for an appointment
-// the copy never saw, change nothing (Ignored); a re-delivery is a Duplicate.
+// Version guards: a stale reschedule or cancel changes nothing (Ignored); a
+// cancel of an appointment the copy never saw leaves a tombstone (Applied);
+// a re-delivery is a Duplicate.
 func TestStaleOrUnknownAppointmentChangesAreIgnored(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
@@ -124,8 +125,8 @@ func TestStaleOrUnknownAppointmentChangesAreIgnored(t *testing.T) {
 		t.Fatalf("copy = %+v, want D05 v3", got)
 	}
 	if out, err := r.cancelAppt.Handle(ctx, "ev-c-x", AppointmentCancellation{AppointmentID: "appt-none", Site: "SITE-1",
-		Reason: "ANY TEXT", Version: 2}); err != nil || out != OutcomeIgnored {
-		t.Fatalf("cancel of an unknown appointment: %v %v", out, err)
+		Reason: "ANY TEXT", Version: 2}); err != nil || out != OutcomeApplied {
+		t.Fatalf("cancel of an unknown appointment: %v %v, want applied (a tombstone)", out, err)
 	}
 	if out, err := r.reschedule.Handle(ctx, "ev-r-2", AppointmentReschedule{AppointmentID: "appt-2211", Site: "SITE-1",
 		DoorCode: "D05", WindowStart: tDock, WindowEnd: tCutoff, Version: 3}); err != nil || out != OutcomeDuplicate {

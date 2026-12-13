@@ -60,6 +60,7 @@ type dockAppointmentRescheduledData struct {
 type dockAppointmentCancelledData struct {
 	AppointmentID string `json:"appointment_id"`
 	SiteID        string `json:"site_id"`
+	DoorCode      string `json:"door_code"`
 	Reason        string `json:"reason"`
 	Version       int64  `json:"version"`
 }
@@ -121,6 +122,7 @@ func DockHandlers(uc DockUseCases, logger *slog.Logger) map[string]HandlerFunc {
 				return uc.Cancel.Handle(ctx, e.ID(), usecases.AppointmentCancellation{
 					AppointmentID: shared.AppointmentID(d.AppointmentID),
 					Site:          shared.SiteID(d.SiteID),
+					DoorCode:      shared.DoorCode(d.DoorCode),
 					Reason:        d.Reason,
 					Version:       d.Version,
 				})

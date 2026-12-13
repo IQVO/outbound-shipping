@@ -112,9 +112,19 @@ type Appointment struct {
 // copy: the new door and window at the producer's version.
 type AppointmentReschedule struct {
 	AppointmentID shared.AppointmentID
+	Site          shared.SiteID
 	DoorCode      shared.DoorCode
 	WindowStart   time.Time
 	WindowEnd     time.Time
+	Version       int64
+}
+
+// AppointmentCancel is one DockAppointmentCancelled applied to the copy.
+// Site and DoorCode seed the tombstone when the copy never saw the booking.
+type AppointmentCancel struct {
+	AppointmentID shared.AppointmentID
+	Site          shared.SiteID
+	DoorCode      shared.DoorCode
 	Version       int64
 }
 

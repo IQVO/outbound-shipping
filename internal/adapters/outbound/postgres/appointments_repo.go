@@ -22,12 +22,15 @@ type Appointments struct {
 // NewAppointments constructs an Appointments bundle over pool.
 func NewAppointments(pool *pgxpool.Pool) *Appointments { return &Appointments{pool: pool} }
 
-// Save implements ports.AppointmentCopy: an upsert as BOOKED that never
-// overwrites a copy already at a newer version (an older replay is a
-// no-op). booked_at is the producer's booking instant; unknown (zero) takes
-// now().
-func (a *Appointments) Save(ctx context.Context, ap repository.Appointment) error {
-	_, err := queryFor(ctx, a.pool).Exec(ctx, `
+// Save implements ports.AppointmentCopy: an upsert as BOOKED, applied when
+// the stored copy is not newer (RowsAffected 1 on the guarded upsert). A
+// newer stored copy (a tombstone left by a cancel or reschedule that
+// arrived first) keeps its door, window, version and status; a second,
+// unguarded statement then fills only the fields it could not know.
+// booked_at is the producer's booking instant; unknown (zero) takes now().
+func (a *Appointments) Save(ctx context.Context, ap repository.Appointment) (bool, error) {
+	q := queryFor(ctx, a.pool)
+	tag, err := q.Exec(ctx, `
 		INSERT INTO dock_appointments
 		    (appointment_id, site_id, direction, door_code, cpt_id, carrier,
 		     carrier_scac, window_start, window_end, version, booked_at, status)
@@ -44,9 +47,22 @@ func (a *Appointments) Save(ctx context.Context, ap repository.Appointment) erro
 		ap.Carrier, ap.CarrierScac, ap.WindowStart, ap.WindowEnd, ap.Version,
 		optionalInstant(ap.BookedAt))
 	if err != nil {
-		return fmt.Errorf("save appointment %s: %w", ap.AppointmentID, err)
+		return false, fmt.Errorf("save appointment %s: %w", ap.AppointmentID, err)
 	}
-	return nil
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+	if _, err := q.Exec(ctx, `
+		UPDATE dock_appointments SET
+		    direction = CASE WHEN direction = '' THEN $2 ELSE direction END,
+		    cpt_id = CASE WHEN cpt_id = '' THEN $3 ELSE cpt_id END,
+		    carrier = CASE WHEN carrier = '' THEN $4 ELSE carrier END,
+		    carrier_scac = CASE WHEN carrier_scac = '' THEN $5 ELSE carrier_scac END
+		WHERE appointment_id = $1`,
+		ap.AppointmentID, ap.Direction, ap.CptID, ap.Carrier, ap.CarrierScac); err != nil {
+		return false, fmt.Errorf("fill appointment %s: %w", ap.AppointmentID, err)
+	}
+	return false, nil
 }
 
 // optionalInstant maps an unknown (zero) instant to SQL NULL.
@@ -57,26 +73,36 @@ func optionalInstant(t time.Time) *time.Time {
 	return &t
 }
 
-// Reschedule implements ports.AppointmentCopy.
+// Reschedule implements ports.AppointmentCopy: an update when newer, or a
+// BOOKED tombstone row (direction and cpt unknown until the booking fills
+// them) when the copy never saw the appointment.
 func (a *Appointments) Reschedule(ctx context.Context, r repository.AppointmentReschedule) (bool, error) {
 	tag, err := queryFor(ctx, a.pool).Exec(ctx, `
-		UPDATE dock_appointments
-		SET door_code = $2, window_start = $3, window_end = $4, version = $5
-		WHERE appointment_id = $1 AND version < $5`,
-		r.AppointmentID, r.DoorCode, r.WindowStart, r.WindowEnd, r.Version)
+		INSERT INTO dock_appointments
+		    (appointment_id, site_id, direction, door_code, window_start, window_end, version, status)
+		VALUES ($1, $2, '', $3, $4, $5, $6, 'BOOKED')
+		ON CONFLICT (appointment_id) DO UPDATE SET
+		    door_code = EXCLUDED.door_code, window_start = EXCLUDED.window_start,
+		    window_end = EXCLUDED.window_end, version = EXCLUDED.version
+		WHERE dock_appointments.version < EXCLUDED.version`,
+		r.AppointmentID, r.Site, r.DoorCode, r.WindowStart, r.WindowEnd, r.Version)
 	if err != nil {
 		return false, fmt.Errorf("reschedule appointment %s: %w", r.AppointmentID, err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
 
-// Cancel implements ports.AppointmentCopy.
-func (a *Appointments) Cancel(ctx context.Context, id shared.AppointmentID, version int64) (bool, error) {
+// Cancel implements ports.AppointmentCopy: CANCELLED when newer, or a
+// CANCELLED tombstone row when the copy never saw the appointment.
+func (a *Appointments) Cancel(ctx context.Context, c repository.AppointmentCancel) (bool, error) {
 	tag, err := queryFor(ctx, a.pool).Exec(ctx, `
-		UPDATE dock_appointments SET status = 'CANCELLED', version = $2
-		WHERE appointment_id = $1 AND version < $2`, id, version)
+		INSERT INTO dock_appointments (appointment_id, site_id, direction, door_code, version, status)
+		VALUES ($1, $2, '', $3, $4, 'CANCELLED')
+		ON CONFLICT (appointment_id) DO UPDATE SET status = 'CANCELLED', version = EXCLUDED.version
+		WHERE dock_appointments.version < EXCLUDED.version`,
+		c.AppointmentID, c.Site, c.DoorCode, c.Version)
 	if err != nil {
-		return false, fmt.Errorf("cancel appointment %s: %w", id, err)
+		return false, fmt.Errorf("cancel appointment %s: %w", c.AppointmentID, err)
 	}
 	return tag.RowsAffected() == 1, nil
 }

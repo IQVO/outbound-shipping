@@ -20,7 +20,7 @@ func TestDockRescheduleAndCancelExamplesUpdateTheCopy(t *testing.T) {
 	rig := newContractRig(t)
 	resched := pinnedEvent(t, dockPin, dockIntegrationChannel, TypeDockAppointmentRescheduled)
 	d := rescheduledExample(t, resched)
-	if err := rig.appts.Save(ctx, repository.Appointment{AppointmentID: shared.AppointmentID(d.AppointmentID),
+	if _, err := rig.appts.Save(ctx, repository.Appointment{AppointmentID: shared.AppointmentID(d.AppointmentID),
 		Site: shared.SiteID(d.SiteID), Direction: "OUTBOUND", DoorCode: "OLD", CptID: "cpt-1", Version: d.Version - 1}); err != nil {
 		t.Fatal(err)
 	}

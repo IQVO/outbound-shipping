@@ -113,8 +113,8 @@ func newRigWith(t *testing.T, rollbackAggregates bool) *rig {
 	r.expect = &ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: r.ids, Clock: clock}
 	r.divert = &DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	r.book = &BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
-	r.reschedule = &RescheduleAppointment{Intake: intake, Copies: appts}
-	r.cancelAppt = &CancelAppointment{Intake: intake, Copies: appts}
+	r.reschedule = &RescheduleAppointment{Intake: intake, Copies: appts, Loads: loads, Sink: sink, Clock: clock}
+	r.cancelAppt = &CancelAppointment{Intake: intake, Copies: appts, Loads: loads, Sink: sink, Clock: clock}
 	r.dock = &DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
 	r.doorWork = &RecordDoorWork{Intake: intake, Copies: appts}
 	confirmer := &ShipConfirmer{Loads: loads, Packages: pkgs, Bols: r.bols, Copies: appts, Sink: sink, IDs: r.ids}

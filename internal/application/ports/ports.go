@@ -141,16 +141,20 @@ type AppointmentReader interface {
 // certifies, read back at ship-confirm by appointment id. Inside a
 // UnitOfWork it joins the transaction carried in ctx.
 type AppointmentCopy interface {
-	// Save upserts the appointment as BOOKED; a copy already at a newer
-	// version is left as it is (an older replay never overwrites it).
-	Save(ctx context.Context, a repository.Appointment) error
+	// Save upserts the appointment as BOOKED and reports whether it applied:
+	// a copy already at a newer version keeps its door, window, version and
+	// status (only the fields a tombstone could not know are filled in), so
+	// an older replay is not applied.
+	Save(ctx context.Context, a repository.Appointment) (bool, error)
 	// Reschedule moves the copy to the new door and window when r.Version
-	// is newer than the stored one; false when the copy is unknown or
-	// already at that version or later.
+	// is newer than the stored one; an appointment the copy never saw is
+	// inserted BOOKED at r.Version (a tombstone the late booking cannot
+	// overwrite). false when the copy is already at that version or later.
 	Reschedule(ctx context.Context, r repository.AppointmentReschedule) (bool, error)
-	// Cancel marks the copy CANCELLED when version is newer than the
-	// stored one; false when the copy is unknown or already newer.
-	Cancel(ctx context.Context, id shared.AppointmentID, version int64) (bool, error)
+	// Cancel marks the copy CANCELLED when c.Version is newer than the
+	// stored one; an appointment the copy never saw is inserted CANCELLED
+	// at c.Version. false when the copy is already at that version or later.
+	Cancel(ctx context.Context, c repository.AppointmentCancel) (bool, error)
 	// Get returns the appointment, or repository.ErrBolNotFound-free false.
 	Get(ctx context.Context, id shared.AppointmentID) (repository.Appointment, bool, error)
 }
