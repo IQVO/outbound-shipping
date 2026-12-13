@@ -123,14 +123,15 @@ DropDiverted. An `EXPECTED` or `STAGED` package becomes `SHORT_SHIPPED` with rea
 ### BookAppointment: `DockAppointmentBooked`
 
 DoorFromAppointment. Always saves the appointment to the local copy. For an `OUTBOUND` appointment naming a `cpt_id`, assigns the door of that appointment to the first open load of `(site, cpt)` (`AssignDoor`, allowed while `PLANNED` or `LOADING`; a later appointment re-assigns).
+- **Ignored when:** the booking is older than the copy (a replay, or behind its own cancel or reschedule; the copy is not changed).
 - **Ignored (copy still saved) when:** the appointment is inbound, names no cpt, or no open load of that cpt exists yet; in the last case `ExpectPackage` assigns the door from the saved copy when it plans the load ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)).
 - **Raises:** `LoadDoorAssigned`.
 
 ### RescheduleAppointment / CancelAppointment: `DockAppointmentRescheduled`, `DockAppointmentCancelled`
 
-Copy only ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)). A reschedule moves the appointment copy to its new door and window; a cancel marks it `CANCELLED`, so no load planned afterwards takes its door. The `reason` is free text.
-- **Ignored when:** the copy never saw the appointment, or already holds that version or a newer one.
-- **Raises:** nothing; a load that already has a door keeps it.
+[ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment). A reschedule moves the appointment copy to its new door and window; a cancel marks it `CANCELLED`, so no load planned afterwards takes its door. The `reason` is free text. The PLANNED load bound to the appointment follows in the same transaction; a load past PLANNED keeps its door (its trailer may be there). A change for an appointment never seen leaves a tombstone, so a late lower-version booking is ignored.
+- **Ignored when:** the copy already holds that version or a newer one.
+- **Raises:** `LoadDoorAssigned` for a PLANNED load bound to the appointment when a reschedule moves its door; `LoadDoorUnassigned` for it when the appointment is cancelled, or rescheduled to a window outside the load's run.
 
 ### DockTrailer: `TrailerDocked`
 

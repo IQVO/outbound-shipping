@@ -47,6 +47,7 @@ Both published streams are written by the same outbox in the same transaction, t
 |---|---|---|---|
 | `outboundload.LoadPlanned` | the first manifested package of a cutoff key plans a load | `load_id, site_id, cpt_id, operating_date, ship_method, cutoff, version` | analytics only |
 | `outboundload.LoadDoorAssigned` | an outbound dock appointment names the load's cpt | `load_id, site_id, door_code, appointment_id, version` | analytics only |
+| `outboundload.LoadDoorUnassigned` | a PLANNED load's appointment is cancelled, or rescheduled out of its run (ADR 0016) | `load_id, site_id, cpt_id, previous_door_code, appointment_id, reason, unassigned_at, version` | analytics only |
 | `outboundload.LoadingStarted` | a trailer docks at the load's door | `load_id, site_id, door_code, trailer_id, started_at, version` | yard-management (intended, not implemented) |
 | `outboundload.LoadClosed` | every package is loaded or short-shipped | `load_id, site_id, door_code, trailer_id, package_count, short_shipped_count, closed_at, version` | yard-management (intended, not implemented) |
 | `outboundload.LoadReopened` | a supervisor reopens a closed load | `load_id, site_id, reopened_at, version` | yard-management (intended, not implemented) |

@@ -4,7 +4,7 @@
 
 Accepted (2026-12-13). Settles the open points of [ADR 0011](/docs/adr/0011-door-for-an-appointment-booked-before-its-load),
 which it supersedes. Adds two consumed types from dock-scheduling (`DockAppointmentRescheduled`,
-`DockAppointmentCancelled`, copy only); no new published event or field.
+`DockAppointmentCancelled`) and one published, additive type (`LoadDoorUnassigned`, analytics only).
 
 ## Context
 
@@ -27,12 +27,23 @@ copy, so the load stayed without a door until dock-scheduling published another 
    the save time. The window rule is part of the lookup, so a later booking for another day's run of the same
    cpt never hides the live one. An upsert never overwrites a copy at a newer version, so an older-version
    replay never becomes the latest.
-3. **Cancel and reschedule are consumed, copy only.** `DockAppointmentRescheduled` moves the copy to its new door
-   and window, and `DockAppointmentCancelled` marks it `CANCELLED` (the reason is free text, not interpreted);
-   each applies only when its `version` is newer than the copy's, and one for an appointment the copy never saw
-   is ignored. A cancelled copy is kept (its carrier stays readable) and never gives a door. Neither event
-   changes a load that already took the door: re-assigning an assigned load stays with a later booking, as
-   before.
+3. **Cancel and reschedule are consumed and follow the load.** `DockAppointmentRescheduled` moves the copy to its
+   new door and window, and `DockAppointmentCancelled` marks it `CANCELLED` (the reason is free text, not
+   interpreted); each applies only when its `version` is newer than the copy's. In the same unit of work, every
+   PLANNED open load of the copy's `(site, cpt)` whose appointment is this one follows:
+   - a reschedule re-assigns the new door (`LoadDoorAssigned`; nothing when the door is unchanged), or, when the
+     new window no longer overlaps `[now, the load's cutoff]`, unassigns it;
+   - a cancel unassigns it.
+   Unassigning is the domain command `UnassignDoor`, valid only in PLANNED: it clears door and appointment and
+   raises the additive `LoadDoorUnassigned` (`reason` APPOINTMENT_CANCELLED or APPOINTMENT_RESCHEDULED; analytics
+   only, ADR 0005 catalogue). `LoadDoorAssigned` with an empty door was rejected: it would change the meaning of an
+   existing type. **A load past PLANNED keeps its door** on either event: its trailer may already be at that door.
+   A cancelled copy is kept (its carrier stays readable) and never gives a door.
+   - **Order:** a cancel or reschedule of an appointment the copy never saw leaves a tombstone row (CANCELLED,
+     or BOOKED with the rescheduled door and window) at its version, so a later lower-version booking is not
+     applied; it only fills the fields the tombstone could not know (direction, cpt, carrier). `Save` reports
+     whether it applied, and `BookAppointment` is `Ignored` for an unapplied (older) booking, so an older replay
+     never re-assigns a live load either.
 4. **Failure:** a failing lookup fails the whole manifestation, so the plan rolls back and the redelivery
    plans the load with its door.
 

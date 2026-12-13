@@ -125,8 +125,8 @@ func TestAppointmentCopyVersionGuardsRescheduleAndCancel(t *testing.T) {
 	if got, _, _ := c.a.Get(ctx, "appt-1"); got.DoorCode != "D06" || !got.WindowEnd.Equal(end.Add(time.Hour)) || got.Version != 3 {
 		t.Fatalf("copy after the reschedule = %+v", got)
 	}
-	if ok, _ := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-none", DoorCode: "D06", Version: 9}); ok {
-		t.Fatal("reschedule of an unknown appointment applied")
+	if ok, _ := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-none", Site: "S1", DoorCode: "D06", Version: 9}); !ok {
+		t.Fatal("reschedule of an unknown appointment left no tombstone")
 	}
 	if ok, err := c.a.Cancel(ctx, repository.AppointmentCancel{AppointmentID: "appt-1", Site: "S1", Version: 3}); err != nil || ok {
 		t.Fatalf("same-version cancel applied=%v err=%v", ok, err)
@@ -139,5 +139,39 @@ func TestAppointmentCopyVersionGuardsRescheduleAndCancel(t *testing.T) {
 	}
 	if _, ok, _ := c.a.Get(ctx, "appt-1"); !ok {
 		t.Fatal("the cancelled copy is gone")
+	}
+}
+
+// A cancel or reschedule of an appointment never seen leaves a tombstone:
+// the late lower-version booking is not applied, only fills what the
+// tombstone could not know, and never revives a cancelled appointment.
+func TestAppointmentTombstonesBlockALateLowerVersionBooking(t *testing.T) {
+	ctx := context.Background()
+	c := apptCopy{t: t, a: postgres.NewAppointments(pgtest.NewPool(t))}
+	w, end := apptWindow, apptWindow.Add(2*time.Hour)
+	if ok, err := c.a.Cancel(ctx, repository.AppointmentCancel{AppointmentID: "appt-c", Site: "S1", DoorCode: "D01", Version: 2}); err != nil || !ok {
+		t.Fatalf("tombstone cancel applied=%v err=%v", ok, err)
+	}
+	if ok, err := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-r", Site: "S1", DoorCode: "D09",
+		WindowStart: w, WindowEnd: end, Version: 2}); err != nil || !ok {
+		t.Fatalf("tombstone reschedule applied=%v err=%v", ok, err)
+	}
+	for _, id := range []string{"appt-c", "appt-r"} {
+		applied, err := c.a.Save(ctx, repository.Appointment{AppointmentID: shared.AppointmentID(id), Site: "S1",
+			Direction: "OUTBOUND", DoorCode: "D01", CptID: "cpt-1600", Carrier: "STDOUT", CarrierScac: "STDOUT",
+			WindowStart: w, WindowEnd: end, Version: 1, BookedAt: w.Add(-time.Hour)})
+		if err != nil || applied {
+			t.Fatalf("late booking of %s applied=%v err=%v, want not applied", id, applied, err)
+		}
+	}
+	if d, ok := c.latest("S1", "cpt-1600", w, end); !ok || d != "D09" {
+		t.Fatalf("latest=%q ok=%v, want D09 (the rescheduled copy, filled by the late booking)", d, ok)
+	}
+	if got, _, _ := c.a.Get(ctx, "appt-r"); got.Carrier != "STDOUT" || got.Version != 2 || got.DoorCode != "D09" {
+		t.Fatalf("filled tombstone = %+v", got)
+	}
+	if applied, err := c.a.Save(ctx, repository.Appointment{AppointmentID: "appt-n", Site: "S1", Direction: "OUTBOUND",
+		DoorCode: "D02", CptID: "cpt-1600", Version: 1}); err != nil || !applied {
+		t.Fatalf("a fresh booking applied=%v err=%v", applied, err)
 	}
 }
