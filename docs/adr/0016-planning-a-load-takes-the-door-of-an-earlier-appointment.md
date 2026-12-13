@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (2026-12-13). Settles the open points of [ADR 0011](/docs/adr/0011-door-for-an-appointment-booked-before-its-load),
-which it supersedes. No contract change: no new event, no new field, no new consumed type.
+which it supersedes. Adds two consumed types from dock-scheduling (`DockAppointmentRescheduled`,
+`DockAppointmentCancelled`, copy only); no new published event or field.
 
 ## Context
 
@@ -19,22 +20,32 @@ copy, so the load stayed without a door until dock-scheduling published another 
    reads the appointment copy for the load's `(site, cpt)` and runs the same `AssignDoor` path `BookAppointment`
    runs (domain `AssignDoor`, save, outbox). It raises the same `LoadDoorAssigned` a live assignment raises,
    after `LoadPlanned`. A package that joins an existing load does not look again.
-2. **Which appointment:** the `OUTBOUND` appointment of `(site, cpt)` saved last (`booked_at`, reset on every
-   upsert; the appointment id breaks a same-instant tie). It is the same "last booking wins" rule a live
-   re-booking already follows. The copy is skipped (the load stays without a door) when its window already
-   ended before the planning instant or starts after the load's cutoff: it belongs to another run of the
-   same cutoff. A copy with no window is taken.
-3. **Cancel and reschedule:** not consumed (unchanged, ADR 0007). A cancelled appointment leaves its copy, so a
-   load planned after the cancel can take its door. This is the staleness the appointment-after-load path
-   already has; a later booking for the cpt re-assigns, and the supervisor sees the door on the load.
+2. **Which appointment:** of the BOOKED `OUTBOUND` copies of `(site, cpt)` whose window is live for this run
+   (not ended before the planning instant, not starting after the load's cutoff; both bounds inclusive, an unset
+   bound never excludes), the one the producer booked last. "Booked last" is the producer's booking instant (the
+   CloudEvents `time` of the `DockAppointmentBooked`), the appointment id breaking a tie; an unknown instant takes
+   the save time. The window rule is part of the lookup, so a later booking for another day's run of the same
+   cpt never hides the live one. An upsert never overwrites a copy at a newer version, so an older-version
+   replay never becomes the latest.
+3. **Cancel and reschedule are consumed, copy only.** `DockAppointmentRescheduled` moves the copy to its new door
+   and window, and `DockAppointmentCancelled` marks it `CANCELLED` (the reason is free text, not interpreted);
+   each applies only when its `version` is newer than the copy's, and one for an appointment the copy never saw
+   is ignored. A cancelled copy is kept (its carrier stays readable) and never gives a door. Neither event
+   changes a load that already took the door: re-assigning an assigned load stays with a later booking, as
+   before.
 4. **Failure:** a failing lookup fails the whole manifestation, so the plan rolls back and the redelivery
    plans the load with its door.
 
 ## Consequences
 
-- `ports.AppointmentFinder` (`LatestOutboundForCpt`) is added; the Postgres and in-memory appointment copies
-  implement it. `cmd/api` hands the appointment copy to `ExpectPackage`. No migration: the lookup reads
-  `dock_appointments` by `(site_id, cpt_id)`, a small per-site table.
+- `ports.AppointmentFinder` (`LatestLiveOutboundForCpt`) is added, and the appointment copy gains `Reschedule`
+  and `Cancel`; the Postgres and in-memory copies implement them. `cmd/api` hands the appointment copy to
+  `ExpectPackage` and wires the two new handlers on the dock consumer (`DOCK_CONSUMER_GROUP`).
+- Migration 0003 adds `dock_appointments.status` and the partial index
+  `idx_dock_appointments_outbound_cpt (site_id, cpt_id, booked_at DESC, appointment_id DESC) WHERE direction =
+  'OUTBOUND' AND status = 'BOOKED'`: the table is never pruned (one row per appointment forever), and the lookup
+  runs inside every new-load transaction.
+- `apis/asyncapi.yaml` declares the two consumed types; the services that pin this spec refresh their copy.
 - A load planned after its appointment now carries its door from its first state; with a re-booking later it
   raises a second `LoadDoorAssigned`, as before.
 - The troubleshooting workaround (re-publish the booking) is no longer needed for this order.

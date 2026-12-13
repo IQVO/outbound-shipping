@@ -126,6 +126,12 @@ DoorFromAppointment. Always saves the appointment to the local copy. For an `OUT
 - **Ignored (copy still saved) when:** the appointment is inbound, names no cpt, or no open load of that cpt exists yet; in the last case `ExpectPackage` assigns the door from the saved copy when it plans the load ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)).
 - **Raises:** `LoadDoorAssigned`.
 
+### RescheduleAppointment / CancelAppointment: `DockAppointmentRescheduled`, `DockAppointmentCancelled`
+
+Copy only ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)). A reschedule moves the appointment copy to its new door and window; a cancel marks it `CANCELLED`, so no load planned afterwards takes its door. The `reason` is free text.
+- **Ignored when:** the copy never saw the appointment, or already holds that version or a newer one.
+- **Raises:** nothing; a load that already has a door keeps it.
+
 ### DockTrailer: `TrailerDocked`
 
 StartOnDock. Finds the open load at `(site, door)` (`PLANNED` first), attaches the trailer (`ErrTrailerNotDocked` when the load has no door, `ErrWrongDoor` when the door differs) and, when the load is still `PLANNED`, starts loading. A re-dock at a `LOADING` load attaches silently.

@@ -214,9 +214,11 @@ channels:
 
   warehouse.dock-scheduling.events:
     description: |
-      dock-scheduling's integration topic. This service consumes ONLY
+      dock-scheduling's integration topic. This service consumes
       `DockAppointmentBooked` with `direction=OUTBOUND` (DoorFromAppointment
-      policy: an appointment naming the load's cpt assigns the door).
+      policy: an appointment naming the load's cpt assigns the door), and
+      `DockAppointmentRescheduled` / `DockAppointmentCancelled`, which only
+      update the local appointment copy (ADR 0016).
       `cpt_id` and `carrier_scac` are nullable — an appointment without a
       cpt names no load. PINNED from the producer's
       `origin/feature/service` (campaign spike Q5): re-verify against the
@@ -231,10 +233,16 @@ channels:
         appointment for the same cpt re-assigns and the change is published
         as `LoadDoorAssigned` again. An appointment that arrives before its
         load is kept, and planning the load assigns its door (ADR 0016).
+        A reschedule moves the copy to its new door and window and a cancel
+        marks it cancelled, each only when its version is newer; neither
+        changes a load that already has a door.
       tags:
         - name: consumed
       message:
-        $ref: '#/components/messages/DockAppointmentBooked'
+        oneOf:
+          - $ref: '#/components/messages/DockAppointmentBooked'
+          - $ref: '#/components/messages/DockAppointmentRescheduled'
+          - $ref: '#/components/messages/DockAppointmentCancelled'
 
   warehouse.yard-management.events:
     description: |
@@ -902,6 +910,64 @@ components:
               zoneId: Z-D04
               locationType: FLOOR
               role: Staging
+
+    DockAppointmentRescheduled:
+      name: DockAppointmentRescheduled
+      title: DockAppointmentRescheduled (consumed)
+      summary: dock-scheduling moved an appointment; the copy takes the new door and window.
+      description: |
+        Copy only (ADR 0016), applied when `version` is newer than the copy's.
+        The `previous_*` fields and `arrival_tolerance_minutes` are ignored.
+        Producer contract: dock-scheduling `apis/asyncapi.yaml` (pinned at
+        `contracts/dock-scheduling.asyncapi.yaml`).
+      contentType: application/cloudevents+json
+      tags:
+        - name: consumed
+      payload:
+        type: object
+        required: [specversion, id, source, type, datacontenttype, data]
+        properties:
+          type:
+            type: string
+            const: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentRescheduled
+          data:
+            type: object
+            required: [appointment_id, site_id, door_code, version]
+            properties:
+              appointment_id: {type: string}
+              site_id: {type: string}
+              door_code: {type: string}
+              window_start: {type: string, format: date-time}
+              window_end: {type: string, format: date-time}
+              version: {type: integer}
+
+    DockAppointmentCancelled:
+      name: DockAppointmentCancelled
+      title: DockAppointmentCancelled (consumed)
+      summary: dock-scheduling cancelled an appointment; the copy is marked cancelled.
+      description: |
+        Copy only (ADR 0016), applied when `version` is newer than the copy's.
+        A cancelled copy never gives a door to a load planned later. `reason`
+        is free text (the producer adds values); it is not interpreted.
+      contentType: application/cloudevents+json
+      tags:
+        - name: consumed
+      payload:
+        type: object
+        required: [specversion, id, source, type, datacontenttype, data]
+        properties:
+          type:
+            type: string
+            const: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled
+          data:
+            type: object
+            required: [appointment_id, site_id, version]
+            properties:
+              appointment_id: {type: string}
+              site_id: {type: string}
+              door_code: {type: string}
+              reason: {type: string}
+              version: {type: integer}
 
     DockAppointmentBooked:
       name: DockAppointmentBooked

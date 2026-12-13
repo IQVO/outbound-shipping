@@ -36,7 +36,7 @@ Every message is a CloudEvents 1.0 event in structured content mode, built only 
 | `warehouse.fulfillment.events` | consumed | `PackageManifested`, `PackageDiverted` |
 | `warehouse.process-path-management.events` | consumed | `CPTScheduleChanged` |
 | `warehouse.facility.events` | consumed | `ZoneRegistered`, `LocationSlotRegistered` |
-| `warehouse.dock-scheduling.events` | consumed | `DockAppointmentBooked` |
+| `warehouse.dock-scheduling.events` | consumed | `DockAppointmentBooked`, `DockAppointmentRescheduled`, `DockAppointmentCancelled` (the last two copy only, ADR 0016) |
 | `warehouse.yard-management.events` | consumed | `TrailerDocked`, `DoorWorkCompleted`, `TrailerDeparted` |
 
 Both published streams are written by the same outbox in the same transaction, two rows per event.
