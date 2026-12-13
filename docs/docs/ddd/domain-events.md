@@ -47,7 +47,7 @@ State changes that raise **no** event: assigning a package to a load, `AttachTra
 | `DockAppointmentBooked` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked` | dock-scheduling | DoorFromAppointment | assign the door (`BookAppointment`) |
 | `TrailerDocked` | `com.warehouse.wms.yard-management.trailer.TrailerDocked` | yard-management | StartOnDock | attach the trailer, start loading (`DockTrailer`) |
 | `DoorWorkCompleted` | `com.warehouse.wms.yard-management.trailer.DoorWorkCompleted` | yard-management | record only | copy the completion (`RecordDoorWork`) |
-| `TrailerDeparted` | `com.warehouse.wms.yard-management.trailer.TrailerDeparted` | yard-management | ConfirmOnDeparture, FlagDepartureWithoutClose | confirm or flag (`OnDeparture`) |
+| `TrailerDeparted` | `com.warehouse.wms.yard-management.trailer.TrailerDeparted` | yard-management | ConfirmOnDeparture, FlagDepartureWithoutClose | remember, then confirm or flag (`OnDeparture`) |
 
 The own analytics consumer folds seven of the thirteen published types into `load_board` (`ProjectBoard`).
 
@@ -60,7 +60,8 @@ The own analytics consumer folds seven of the thirteen published types into `loa
 | outbound `DockAppointmentBooked` naming a cpt | assign the door | DoorFromAppointment |
 | `TrailerDocked` at the load's door | attach the trailer and start loading | StartOnDock |
 | `TrailerDeparted` on a `CLOSED` load | confirm, ship the packages, issue the bill of lading | ConfirmOnDeparture |
-| `TrailerDeparted` on a `LOADING` load | flag every package not loaded, never confirm | FlagDepartureWithoutClose |
+| `TrailerDeparted` on a `LOADING` load | flag every package not loaded, never confirm now; remember the departure | FlagDepartureWithoutClose |
+| the load closes with an unconsumed, sealed departure of its trailer remembered | confirm with the remembered seal and departure time ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)) | ConfirmOnDeparture (run by `CloseLoad`) |
 | the cutoff passes with packages not loaded | flag them once | SweepMissedLoad |
 
 ## Delivery and versioning

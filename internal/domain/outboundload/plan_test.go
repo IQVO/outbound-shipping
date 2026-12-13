@@ -96,6 +96,14 @@ func TestPlanRaisesLoadPlanned(t *testing.T) {
 	}
 }
 
+func TestPlanRecordsTheCreationInstant(t *testing.T) {
+	l, _, err := Plan(validPlanInput())
+	mustLoad(t, err)
+	if !l.CreatedAt().Equal(planAt) {
+		t.Fatalf("CreatedAt = %v, want the plan instant %v", l.CreatedAt(), planAt)
+	}
+}
+
 func TestPlannedEventCarriesTheCutoffKey(t *testing.T) {
 	l, evs, err := Plan(validPlanInput())
 	mustLoad(t, err)

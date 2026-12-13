@@ -42,7 +42,7 @@ The context point sits in **quadrant 3 (Supporting)** ([classification](/docs/dd
 
 | Slice | Reading | Why |
 | --- | --- | --- |
-| Ship-confirm on departure (`OnDeparture`) | highest differentiation, highest complexity | Three-way split on the load state, the seal rule, the once-only bill of lading, the "never confirm a loading load" decision of [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure). |
+| Ship-confirm on departure (`OnDeparture`) | highest differentiation, highest complexity | Three-way split on the load state, the seal rule, the once-only bill of lading, the "never confirm a loading load" decision of [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure) and the remembered departure that the close consumes ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)). |
 | Load planning from the manifest (`ExpectPackage`, `ResolveCutoff`) | middle | Resolves a manifested cutoff instant against a site's timezone schedule, with one open load per key and a retried race. |
 | Missed-load detection (`FlagMissedLoad`, `SweepMissedLoads`) | lower | A once-per-package flag raised by a sweep or by an early departure. |
 | Load board and adherence (`ProjectBoard`) | low | Plain counting over the own analytics stream. |

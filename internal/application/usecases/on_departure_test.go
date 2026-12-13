@@ -147,7 +147,7 @@ func TestOnDepartureConfirmNeedsTheAppointmentCarrier(t *testing.T) {
 	// the copy store (simulating a copy lag): the BOL refuses an empty
 	// carrier and the confirm surfaces the refusal.
 	r.appts = memoryAppointmentsEmpty()
-	r.depart.Copies = r.appts
+	r.depart.Confirmer.Copies = r.appts
 	if _, err := r.close.Handle(ctx, loadID, nil); err != nil {
 		t.Fatal(err)
 	}

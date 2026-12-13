@@ -35,11 +35,14 @@ there is no Helm chart and no warehouse-infra entry yet
    and its outbox row commit together; the relay in `cmd/api` is the only path
    out (`TestOutboxRelaysPassAttemptCap`). Never write to Kafka from a handler
    or use case.
-4. **Ship-confirm follows the physical departure** (ADR 0002).
-   `ShipmentConfirmed` is raised only when yard-management's `TrailerDeparted`
-   arrives for a CLOSED load; a departure that finds the load LOADING never
-   confirms: it raises `PackageMissedLoad` for every package not loaded and
-   leaves the load to a supervisor. The domain never invents trailer, seal or
+4. **Ship-confirm follows the physical departure** (ADR 0002, ADR 0015).
+   `ShipmentConfirmed` is raised only from a yard-management `TrailerDeparted`:
+   when it arrives for a CLOSED load, or, when it arrived first, when
+   `CloseLoad` closes the load and finds that departure remembered in
+   `trailer_departures` (unconsumed, sealed, not older than the load). A
+   departure that finds the load LOADING never confirms by itself: it raises
+   `PackageMissedLoad` for every package not loaded, leaves the load to a
+   supervisor and is remembered. The domain never invents trailer, seal or
    departure time.
 5. **Package-to-order correlation comes only from `PackageManifested`**
    (`source_order_id`, `cpt`, `weight_g`, ADR 0003). Never parse an id to

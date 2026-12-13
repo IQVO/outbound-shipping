@@ -56,12 +56,14 @@ func wired(t *testing.T) *wiring {
 	bols := postgres.NewBolRepo(pool)
 	copies := postgres.NewCopies(pool)
 	appts := postgres.NewAppointments(pool)
+	departures := postgres.NewDepartures(pool)
 	processed := postgres.NewProcessedEventRepo(pool)
 	outboxRepo := postgres.NewOutboxRepo(pool)
 	sink := events.NewSink(outboxRepo)
 	clock := system.Clock{}
 	ids := system.RandomIDs{}
 	intake := usecases.Intake{UoW: uow, Processed: processed}
+	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids}
 	return &wiring{
 		loads: loads, pkgs: pkgs, bols: bols, copies: copies,
 		appts: appts,
@@ -89,10 +91,10 @@ func wired(t *testing.T) *wiring {
 		book:     &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock},
 		expect:   &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock},
 		dock:     &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock},
-		depart:   &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids, Clock: clock},
+		depart:   &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock},
 		stage:    &usecases.StagePackage{UoW: uow, Pkgs: pkgs, Layout: copies, Sink: sink, Clock: clock},
 		load:     &usecases.LoadPackage{UoW: uow, Pkgs: pkgs, Loads: loads, Sink: sink, Clock: clock},
-		close:    &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Sink: sink, Clock: clock},
+		close:    &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock},
 	}
 }
 

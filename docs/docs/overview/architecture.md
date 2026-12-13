@@ -111,7 +111,7 @@ One PostgreSQL database (`DATABASE_URL`), shared by both binaries; migrations ar
 | Group | Tables | Written by |
 |---|---|---|
 | Aggregates | `outbound_loads`, `shipping_packages`, `bills_of_lading` | REST commands and consumer policies (optimistic lock on `version`) |
-| Local copies of neighbours | `cpt_schedules`, `zones`, `locations`, `dock_appointments`, `door_work_completions` | the cpt, layout, dock and yard consumers |
+| Local copies of neighbours | `cpt_schedules`, `zones`, `locations`, `dock_appointments`, `door_work_completions`, `trailer_departures` | the cpt, layout, dock and yard consumers |
 | Reliability | `outbox_events` (transactional outbox), `processed_events` (inbox), `idempotency_keys` (REST `Idempotency-Key` answers) | use cases, the relay, the HTTP middleware |
 | Read model | `load_board` (the LoadBoardView) | the analytics consumer (`ProjectBoard`) |
 

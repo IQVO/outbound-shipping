@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -46,7 +47,7 @@ func (r *LoadRepo) Get(ctx context.Context, id shared.LoadID) (*outboundload.Out
 const loadCols = `
 	SELECT load_id, site_id, cpt_id, operating_date, ship_method, cutoff,
 	       state, door_code, trailer_id, appointment_id, short_ships,
-	       package_count, version`
+	       package_count, version, created_at`
 
 func scanLoad(row pgx.Row) (*outboundload.OutboundLoad, error) {
 	var (
@@ -55,7 +56,7 @@ func scanLoad(row pgx.Row) (*outboundload.OutboundLoad, error) {
 	)
 	if err := row.Scan(&p.ID, &p.Site, &p.Cpt, &p.OperatingDate, &p.ShipMethod,
 		&p.Cutoff, &p.State, &p.Door, &p.Trailer, &p.Appointment,
-		&shortJSON, &p.PackageCount, &p.Version); err != nil {
+		&shortJSON, &p.PackageCount, &p.Version, &p.CreatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, repository.ErrLoadNotFound
 		}
@@ -77,15 +78,22 @@ func (r *LoadRepo) Save(ctx context.Context, l *outboundload.OutboundLoad, loade
 	}
 	var tag pgconn.CommandTag
 	if loadedVersion == 0 {
+		// created_at is the aggregate's planning instant (the departure
+		// guard compares yard times against it); an aggregate without one
+		// (never planned through Plan) takes the database clock.
+		created := l.CreatedAt()
+		if created.IsZero() {
+			created = time.Now().UTC()
+		}
 		tag, err = queryFor(ctx, r.pool).Exec(ctx, `
 			INSERT INTO outbound_loads
 			    (load_id, site_id, cpt_id, operating_date, ship_method, cutoff,
 			     state, door_code, trailer_id, appointment_id, short_ships,
-			     package_count, version)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			     package_count, version, created_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 			l.ID(), l.SiteID(), l.CptID(), l.OperatingDate(), l.ShipMethod(),
 			l.Cutoff(), l.State(), l.Door(), l.Trailer(), l.Appointment(),
-			short, l.PackageCount(), l.Version())
+			short, l.PackageCount(), l.Version(), created)
 	} else {
 		tag, err = queryFor(ctx, r.pool).Exec(ctx, `
 			UPDATE outbound_loads SET
@@ -197,7 +205,7 @@ func (r *LoadRepo) listLoadsWhere(ctx context.Context, where string, args ...any
 		)
 		if err := rows.Scan(&p.ID, &p.Site, &p.Cpt, &p.OperatingDate, &p.ShipMethod,
 			&p.Cutoff, &p.State, &p.Door, &p.Trailer, &p.Appointment,
-			&shortJSON, &p.PackageCount, &p.Version); err != nil {
+			&shortJSON, &p.PackageCount, &p.Version, &p.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan outbound load row: %w", err)
 		}
 		if err := json.Unmarshal(shortJSON, &p.ShortShips); err != nil {

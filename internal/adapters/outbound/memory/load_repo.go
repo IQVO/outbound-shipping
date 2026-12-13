@@ -271,5 +271,25 @@ func rehydrateFrom(l *outboundload.OutboundLoad) (*outboundload.OutboundLoad, er
 		Trailer: l.Trailer(), Appointment: l.Appointment(),
 		ShortShips:   append([]shared.ShortShip(nil), l.ShortShips()...),
 		PackageCount: l.PackageCount(), Version: l.Version(),
+		CreatedAt: l.CreatedAt(),
 	})
+}
+
+// Snapshot implements Snapshotter (loads roll back with the unit of work).
+// Stored aggregates are replaced, never mutated, so copying the rows is
+// enough.
+func (r *LoadRepo) Snapshot() func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rows := make(map[shared.LoadID]*storedLoad, len(r.rows))
+	for id, row := range r.rows {
+		c := *row
+		rows[id] = &c
+	}
+	order := append([]shared.LoadID(nil), r.order...)
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.rows, r.order = rows, order
+	}
 }

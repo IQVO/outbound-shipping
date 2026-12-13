@@ -44,18 +44,19 @@ func (i *idsStub) NewBolNumber(date outboundload.OperatingDate) shared.BolNumber
 
 // rig is one wired service over the in-memory doubles.
 type rig struct {
-	loads     *memory.LoadRepo
-	pkgs      *memory.PackageRepo
-	bols      *memory.BolRepo
-	copies    *memory.Copies
-	appts     *memory.Appointments
-	processed *memory.ProcessedEventRepo
-	board     *memory.BoardStore
-	uow       *memory.UnitOfWork
-	rec       *memory.OutboxRecorder
-	sink      *events.Sink
-	clock     clockStub
-	ids       *idsStub
+	loads      *memory.LoadRepo
+	pkgs       *memory.PackageRepo
+	bols       *memory.BolRepo
+	copies     *memory.Copies
+	appts      *memory.Appointments
+	departures *memory.Departures
+	processed  *memory.ProcessedEventRepo
+	board      *memory.BoardStore
+	uow        *memory.UnitOfWork
+	rec        *memory.OutboxRecorder
+	sink       *events.Sink
+	clock      clockStub
+	ids        *idsStub
 
 	expect      *ExpectPackage
 	divert      *DivertPackage
@@ -78,20 +79,33 @@ type rig struct {
 	sweep   *SweepMissedLoads
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { return newRigWith(t, false) }
+
+// newRigRollingBack is newRig whose unit of work also rolls back the load,
+// package and bill-of-lading stores (what the Postgres transaction does), for
+// the tests that prove an all-or-nothing commit.
+func newRigRollingBack(t *testing.T) *rig { return newRigWith(t, true) }
+
+func newRigWith(t *testing.T, rollbackAggregates bool) *rig {
 	t.Helper()
 	loads := memory.NewLoadRepo()
 	pkgs := memory.NewPackageRepo(loads)
 	copies, appts := memory.NewCopies(), memory.NewAppointments()
 	processed := memory.NewProcessedEventRepo()
 	rec := memory.NewOutboxRecorder()
-	uow := memory.NewUnitOfWork(copies, processed, rec)
+	departures := memory.NewDepartures()
+	bols := memory.NewBolRepo()
+	participants := []memory.Snapshotter{copies, processed, rec, departures}
+	if rollbackAggregates {
+		participants = append(participants, loads, pkgs, bols)
+	}
+	uow := memory.NewUnitOfWork(participants...)
 	sink := events.NewSink(rec)
 	clock := clockStub{t: tDock}
 	intake := Intake{UoW: uow, Processed: processed}
 	r := &rig{
-		loads: loads, pkgs: pkgs, bols: memory.NewBolRepo(), copies: copies,
-		appts: appts, processed: processed, board: memory.NewBoardStore(),
+		loads: loads, pkgs: pkgs, bols: bols, copies: copies,
+		appts: appts, departures: departures, processed: processed, board: memory.NewBoardStore(),
 		uow: uow, rec: rec, sink: sink, clock: clock, ids: &idsStub{},
 	}
 	r.expect = &ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: r.ids, Clock: clock}
@@ -99,7 +113,8 @@ func newRig(t *testing.T) *rig {
 	r.book = &BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	r.dock = &DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
 	r.doorWork = &RecordDoorWork{Intake: intake, Copies: appts}
-	r.depart = &OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: r.bols, Copies: appts, Sink: sink, IDs: r.ids, Clock: clock}
+	confirmer := &ShipConfirmer{Loads: loads, Packages: pkgs, Bols: r.bols, Copies: appts, Sink: sink, IDs: r.ids}
+	r.depart = &OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	r.applyCpt = &ApplyCptSchedule{Intake: intake, Copies: copies}
 	r.applyLayout = &ApplyLayout{Intake: intake, Copies: copies}
 	r.project = &ProjectBoard{Intake: intake, Board: r.board}
@@ -107,7 +122,7 @@ func newRig(t *testing.T) *rig {
 	r.stage = &StagePackage{UoW: uow, Pkgs: pkgs, Layout: copies, Sink: sink, Clock: clock}
 	r.load = &LoadPackage{UoW: uow, Pkgs: pkgs, Loads: loads, Sink: sink, Clock: clock}
 	r.unload = &UnloadPackage{UoW: uow, Pkgs: pkgs, Sink: sink, Clock: clock}
-	r.close = &CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Sink: sink, Clock: clock}
+	r.close = &CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	r.reopen = &ReopenLoad{UoW: uow, Loads: loads, Sink: sink, Clock: clock}
 	r.cancel = &CancelLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Sink: sink, Clock: clock}
 	r.voidBol = &VoidBillOfLading{UoW: uow, Bols: r.bols, Sink: sink, Clock: clock}

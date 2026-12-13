@@ -115,6 +115,23 @@ type DoorWorkCompletion struct {
 	CompletedAt   time.Time
 }
 
+// DepartureFact is one TrailerDeparted remembered in the departure copy
+// (ADR 0015): the physical fact that a trailer left a site, with the seal the
+// yard recorded ("" when it recorded none) and the CloudEvents id that
+// carried it. ConsumedAt is set once a ship-confirm used the fact; zero until
+// then. Record ignores it (a fact is always recorded unconsumed).
+type DepartureFact struct {
+	Site       shared.SiteID
+	TrailerID  shared.TrailerID
+	SealNumber string
+	DepartedAt time.Time
+	EventID    string
+	ConsumedAt time.Time
+}
+
+// Consumed reports whether a ship-confirm already used the fact.
+func (f DepartureFact) Consumed() bool { return !f.ConsumedAt.IsZero() }
+
 // LoadFilter narrows LoadRepo.List. Empty values mean "no filter".
 type LoadFilter struct {
 	Site          shared.SiteID

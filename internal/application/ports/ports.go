@@ -146,6 +146,22 @@ type DoorWorkCopy interface {
 	Record(ctx context.Context, c repository.DoorWorkCompletion) error
 }
 
+// DepartureCopy remembers yard TrailerDeparted facts for the trailers this
+// service attached to a load (ADR 0015), so a load that closes after its
+// truck left still ship-confirms with the recorded seal and departure time.
+// Inside a UnitOfWork it joins the transaction carried in ctx.
+type DepartureCopy interface {
+	// Record stores one departure, always unconsumed (idempotent per
+	// (site, trailer, departed_at): a second record changes nothing).
+	Record(ctx context.Context, f repository.DepartureFact) error
+	// Latest returns the departure of the trailer with the greatest
+	// departed_at, consumed or not (false when there is none).
+	Latest(ctx context.Context, site shared.SiteID, trailer shared.TrailerID) (repository.DepartureFact, bool, error)
+	// MarkConsumed stamps the fact as used by a ship-confirm at `at`. It is a
+	// no-op for a fact that is unknown or already consumed.
+	MarkConsumed(ctx context.Context, f repository.DepartureFact, at time.Time) error
+}
+
 // BoardStore is the projector-fed LoadBoardView read model (the analytics
 // projection): per load the counts behind GET /reports/load-adherence.
 type BoardStore interface {

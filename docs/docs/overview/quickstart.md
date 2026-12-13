@@ -102,7 +102,7 @@ curl -s -X POST http://localhost:8080/loads/LOAD_ID/closures \
   -d '{"short_ships":[]}'
 ```
 
-There is no REST route that ship-confirms a load: the confirmation follows the trailer's physical departure (`TrailerDeparted` from yard-management, [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure)). After it, the bill of lading is readable:
+There is no REST route that ship-confirms a load: the confirmation follows the trailer's physical departure (`TrailerDeparted` from yard-management, [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure); if the truck left before the load was closed, the close ship-confirms it, [ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)). After it, the bill of lading is readable:
 
 ```bash
 curl -s http://localhost:8080/bills-of-lading/BOL_NUMBER
