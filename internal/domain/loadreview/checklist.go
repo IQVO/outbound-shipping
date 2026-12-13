@@ -207,7 +207,7 @@ func carrierItem(f Facts) Item {
 func shipConfirmedItem(f Facts) Item {
 	const desc = "The shipment is confirmed"
 	if f.Load.State != outboundload.StateShipConfirmed {
-		return unmet(ItemShipConfirmed, desc, "the load is "+string(f.Load.State)+": ShipmentConfirmed is raised only when the trailer's TrailerDeparted arrives for a CLOSED load (ADR 0002)")
+		return unmet(ItemShipConfirmed, desc, "the load is "+string(f.Load.State)+": ShipmentConfirmed is raised only from the trailer's TrailerDeparted: when it arrives for a CLOSED load, or when the load closes and finds that departure already remembered (ADR 0002, ADR 0015)")
 	}
 	return met(ItemShipConfirmed, desc, Fact{Kind: EvidenceLoad, ID: string(f.Load.ID), Detail: "state SHIP_CONFIRMED"})
 }

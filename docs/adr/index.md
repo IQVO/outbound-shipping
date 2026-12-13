@@ -15,7 +15,7 @@ immutable; a changed decision gets a new ADR that supersedes the old one. The
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](/docs/adr/0001-outbound-shipping-bounded-context) | outbound-shipping is a bounded context of the warehouse fleet | Accepted (bootstrap, 2026-11-05). Finalizes design draft OS-0001 |
-| [0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure) | Ship-confirm follows the physical departure | Accepted (2026-11-06). Finalizes design draft OS-0002; decision D3 is FINAL |
+| [0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure) | Ship-confirm follows the physical departure | Accepted (2026-11-06). Finalizes design draft OS-0002; decision D3 is FINAL. Ordering paragraph superseded by ADR 0015 (2026-12-12). |
 | [0003](/docs/adr/0003-package-manifested-carries-ship-correlation) | PackageManifested carries the correlation ship-confirm needs | Accepted (2026-11-06). Finalizes design draft OS-0003; decision D5 is FINAL. |
 | [0004](/docs/adr/0004-shipment-confirmed-replaces-the-manual-network-confirmation) | ShipmentConfirmed replaces the manual network shipment confirmation | Accepted (2026-11-06). Finalizes design draft OS-0004; decision D6 is FINAL. |
 | [0005](/docs/adr/0005-cloudevents-envelope-and-type-catalogue) | CloudEvents envelope and type catalogue | Accepted (2026-11-06) |
@@ -28,3 +28,4 @@ immutable; a changed decision gets a new ADR that supersedes the old one. The
 | [0012](/docs/adr/0012-every-problem-type-has-a-replay-class) | Every problem type has a replay class; a retryable refusal is not stored | Accepted (2026-11-20). Adopts the fleet rule of 2026-11-18; supersedes the middleware's and `apis/openapi.yaml`'s "every 4xx is stored and replayed". ADR 0010 item 6 (the key bound) stands. |
 | [0013](/docs/adr/0013-agent-surfaces) | Agent surfaces: MCP read parity and a read-only A2A agent | Accepted (2026-12-02). Plan items OS-M1 and OS-A1; adopts the fleet `a2a` and `agent-authority` rules. Supersedes nothing. |
 | [0014](/docs/adr/0014-load-audit-and-closure-checklist) | Load audit and closure checklist: two read tools over the local copies | Accepted (2026-12-02). Plan items YF-39 and YF-40; extends ADR 0013 (MCP `audit_load` L2 and `get_closure_checklist` L1, `shipment_status` `include`). Supersedes nothing. |
+| [0015](/docs/adr/0015-a-departure-before-the-close-is-remembered) | A departure before the close is remembered and confirms at the close | Accepted (2026-12-12). Supersedes only the ordering paragraph of ADR 0002; no contract change. |

@@ -17,7 +17,7 @@ func checkTrailerAttached(f Facts) []Finding {
 	}
 	return []Finding{{
 		Code: CodeTrailerNotAttached, Severity: SeverityError,
-		Message:  "the load is CLOSED but no trailer is attached, so a TrailerDeparted can never find it to confirm the shipment",
+		Message:  "the load is CLOSED but no trailer is attached, so neither a TrailerDeparted nor a remembered departure can ever find it to confirm the shipment",
 		Expected: "a trailer id", Actual: "none",
 		Evidence: []Evidence{loadEvidence(f)},
 	}}

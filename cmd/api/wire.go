@@ -65,6 +65,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	bols := postgres.NewBolRepo(pool)
 	copies := postgres.NewCopies(pool)
 	appts := postgres.NewAppointments(pool)
+	departures := postgres.NewDepartures(pool)
 	processed := postgres.NewProcessedEventRepo(pool)
 	idemStore := postgres.NewIdempotencyStore(pool)
 	board := postgres.NewBoardStore(pool)
@@ -74,13 +75,14 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	clock := system.Clock{}
 	ids := system.RandomIDs{}
 	intake := usecases.Intake{UoW: uow, Processed: processed}
+	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids}
 
 	// The consumer policies.
 	expect := &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock}
 	divert := &usecases.DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	book := &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	dock := &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
-	depart := &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids, Clock: clock}
+	depart := &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	applyCpt := &usecases.ApplyCptSchedule{Intake: intake, Copies: copies}
 	applyLayout := &usecases.ApplyLayout{Intake: intake, Copies: copies}
 	project := &usecases.ProjectBoard{Intake: intake, Board: board}
@@ -107,6 +109,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 		uow: uow, loads: loads, pkgs: pkgs, bols: bols, copies: copies,
 		sink: sink, idemStore: idemStore, queries: queries,
 		readiness: readiness, clock: clock, metrics: loadMetrics(logger),
+		departures: departures, confirmer: confirmer,
 	})
 
 	consumers := startConsumers(cfg, logger, policies)
@@ -130,17 +133,19 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 // httpDeps bundles what buildHTTPServer needs; it exists only to keep the
 // helper's signature flat.
 type httpDeps struct {
-	uow       *postgres.UnitOfWork
-	loads     *postgres.LoadRepo
-	pkgs      *postgres.PackageRepo
-	bols      *postgres.BolRepo
-	copies    *postgres.Copies
-	sink      *events.Sink
-	idemStore *postgres.IdempotencyStore
-	queries   *usecases.Queries
-	readiness *inboundhttp.Readiness
-	clock     system.Clock
-	metrics   ports.LoadMetrics
+	uow        *postgres.UnitOfWork
+	loads      *postgres.LoadRepo
+	pkgs       *postgres.PackageRepo
+	bols       *postgres.BolRepo
+	copies     *postgres.Copies
+	sink       *events.Sink
+	idemStore  *postgres.IdempotencyStore
+	queries    *usecases.Queries
+	departures *postgres.Departures
+	confirmer  *usecases.ShipConfirmer
+	readiness  *inboundhttp.Readiness
+	clock      system.Clock
+	metrics    ports.LoadMetrics
 }
 
 // buildHTTPServer wires the REST adapter: the scan and close commands, the
@@ -152,7 +157,7 @@ func buildHTTPServer(d httpDeps) *inboundhttp.Server {
 		Stage:   &usecases.StagePackage{UoW: d.uow, Pkgs: d.pkgs, Layout: d.copies, Sink: d.sink, Clock: d.clock},
 		Load:    &usecases.LoadPackage{UoW: d.uow, Pkgs: d.pkgs, Loads: d.loads, Sink: d.sink, Clock: d.clock},
 		Unload:  &usecases.UnloadPackage{UoW: d.uow, Pkgs: d.pkgs, Sink: d.sink, Clock: d.clock},
-		Close:   &usecases.CloseLoad{UoW: d.uow, Loads: d.loads, Pkgs: d.pkgs, Sink: d.sink, Clock: d.clock},
+		Close:   &usecases.CloseLoad{UoW: d.uow, Loads: d.loads, Pkgs: d.pkgs, Departures: d.departures, Confirmer: d.confirmer, Sink: d.sink, Clock: d.clock},
 		Reopen:  &usecases.ReopenLoad{UoW: d.uow, Loads: d.loads, Sink: d.sink, Clock: d.clock},
 		Cancel:  &usecases.CancelLoad{UoW: d.uow, Loads: d.loads, Pkgs: d.pkgs, Sink: d.sink, Clock: d.clock},
 		VoidBol: &usecases.VoidBillOfLading{UoW: d.uow, Bols: d.bols, Sink: d.sink, Clock: d.clock},
