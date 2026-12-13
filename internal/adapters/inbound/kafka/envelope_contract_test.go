@@ -19,7 +19,7 @@ func envelopeCases() []subscription {
 		{fulfillmentPin, FulfillmentTopic, []string{TypePackageManifested, TypePackageDiverted}},
 		{cptPin, CptTopic, []string{TypeCPTScheduleChanged}},
 		{layoutPin, LayoutTopic, []string{TypeZoneRegistered, TypeLocationSlotRegistered}},
-		{dockPin, dockIntegrationChannel, []string{TypeDockAppointmentBooked}},
+		{dockPin, dockIntegrationChannel, []string{TypeDockAppointmentBooked, TypeDockAppointmentRescheduled, TypeDockAppointmentCancelled}},
 		{yardPin, yardChannelKey, []string{TypeTrailerDocked, TypeDoorWorkCompleted, TypeTrailerDeparted}},
 		{selfPin, selfAnalyticsChannel, selfAnalyticsTypes()},
 	}

@@ -1,0 +1,143 @@
+//go:build integration
+
+package postgres_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"
+	"github.com/claudioed/outbound-shipping/internal/application/repository"
+	"github.com/claudioed/outbound-shipping/internal/domain/shared"
+	"github.com/claudioed/outbound-shipping/internal/testing/pgtest"
+)
+
+var apptWindow = time.Date(2026, 11, 6, 14, 0, 0, 0, time.UTC)
+
+type apptCopy struct {
+	t *testing.T
+	a *postgres.Appointments
+}
+
+func (c apptCopy) save(id, site, dir, door, cpt string, v int64, bookedAt time.Time, start, end time.Time) {
+	c.t.Helper()
+	if err := c.a.Save(context.Background(), repository.Appointment{AppointmentID: shared.AppointmentID(id),
+		Site: shared.SiteID(site), Direction: dir, DoorCode: shared.DoorCode(door), CptID: shared.CptID(cpt),
+		WindowStart: start, WindowEnd: end, Version: v, BookedAt: bookedAt}); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c apptCopy) latest(site, cpt string, now, cutoff time.Time) (shared.DoorCode, bool) {
+	c.t.Helper()
+	ap, ok, err := c.a.LatestLiveOutboundForCpt(context.Background(), shared.SiteID(site), shared.CptID(cpt), now, cutoff)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return ap.DoorCode, ok
+}
+
+// LatestLiveOutboundForCpt orders by the producer's booking instant (the
+// higher id on a tie); INBOUND, another site and another cpt never match;
+// no match is (zero, false, nil).
+func TestLatestLiveOutboundForCptOrdersByTheProducersBooking(t *testing.T) {
+	c := apptCopy{t: t, a: postgres.NewAppointments(pgtest.NewPool(t))}
+	w, end := apptWindow, apptWindow.Add(2*time.Hour)
+	now, cutoff := w, end
+	if _, ok := c.latest("S1", "cpt-1600", now, cutoff); ok {
+		t.Fatal("empty copy found an appointment")
+	}
+	b := w.Add(-6 * time.Hour)
+	c.save("appt-b", "S1", "OUTBOUND", "D02", "cpt-1600", 1, b, w, end)
+	c.save("appt-a", "S1", "OUTBOUND", "D01", "cpt-1600", 1, b.Add(time.Minute), w, end) // later booking, lower id
+	c.save("appt-z", "S1", "INBOUND", "D09", "cpt-1600", 1, b.Add(time.Hour), w, end)
+	c.save("appt-y", "S2", "OUTBOUND", "D08", "cpt-1600", 1, b.Add(time.Hour), w, end)
+	c.save("appt-x", "S1", "OUTBOUND", "D07", "cpt-0900", 1, b.Add(time.Hour), w, end)
+	if d, ok := c.latest("S1", "cpt-1600", now, cutoff); !ok || d != "D01" {
+		t.Fatalf("latest=%q ok=%v, want D01 (appt-a booked last)", d, ok)
+	}
+	c.save("appt-b", "S1", "OUTBOUND", "D03", "cpt-1600", 2, b.Add(2*time.Minute), w, end) // re-booking
+	if d, _ := c.latest("S1", "cpt-1600", now, cutoff); d != "D03" {
+		t.Fatalf("after re-booking latest=%q, want D03", d)
+	}
+	c.save("appt-c", "S1", "OUTBOUND", "D04", "cpt-1600", 1, b.Add(2*time.Minute), w, end) // same instant, higher id
+	if d, _ := c.latest("S1", "cpt-1600", now, cutoff); d != "D04" {
+		t.Fatalf("tie latest=%q, want D04 (higher id)", d)
+	}
+	if _, ok := c.latest("S1", "", now, cutoff); ok {
+		t.Fatal("blank cpt matched")
+	}
+}
+
+// The window rule is in the query: a later booking for another run never
+// hides a live one; the bounds are inclusive; an unset window never
+// excludes.
+func TestLatestLiveOutboundForCptFiltersTheWindowBeforeChoosing(t *testing.T) {
+	c := apptCopy{t: t, a: postgres.NewAppointments(pgtest.NewPool(t))}
+	w, end := apptWindow, apptWindow.Add(2*time.Hour)
+	b := w.Add(-6 * time.Hour)
+	c.save("appt-today", "S1", "OUTBOUND", "D04", "cpt-1600", 1, b, w, end)
+	c.save("appt-tomorrow", "S1", "OUTBOUND", "D07", "cpt-1600", 1, b.Add(time.Hour), w.Add(24*time.Hour), end.Add(24*time.Hour))
+	if d, _ := c.latest("S1", "cpt-1600", w, end); d != "D04" {
+		t.Fatalf("latest=%q, want D04: tomorrow's booking hid today's", d)
+	}
+	if d, ok := c.latest("S1", "cpt-1600", end, end); !ok || d != "D04" {
+		t.Fatalf("window_end == now: %q %v, want D04", d, ok)
+	}
+	if _, ok := c.latest("S1", "cpt-1600", end.Add(time.Second), end); ok {
+		t.Fatal("an ended window matched")
+	}
+	if d, _ := c.latest("S1", "cpt-1600", w, w.Add(24*time.Hour)); d != "D07" {
+		t.Fatalf("window_start == cutoff: %q, want D07", d)
+	}
+	c.save("appt-open", "S2", "OUTBOUND", "D05", "cpt-1600", 1, b, time.Time{}, time.Time{})
+	if d, ok := c.latest("S2", "cpt-1600", w, end); !ok || d != "D05" {
+		t.Fatalf("open window: %q %v, want D05", d, ok)
+	}
+}
+
+// An older-version replay never overwrites the copy nor becomes the
+// latest; a reschedule moves door and window only when newer; a cancel
+// takes the copy out of the lookup and keeps it readable.
+func TestAppointmentCopyVersionGuardsRescheduleAndCancel(t *testing.T) {
+	ctx := context.Background()
+	c := apptCopy{t: t, a: postgres.NewAppointments(pgtest.NewPool(t))}
+	w, end := apptWindow, apptWindow.Add(2*time.Hour)
+	b := w.Add(-6 * time.Hour)
+	c.save("appt-1", "S1", "OUTBOUND", "D01", "cpt-1600", 2, b, w, end)
+	c.save("appt-2", "S1", "OUTBOUND", "D02", "cpt-1600", 1, b.Add(-time.Hour), w, end)
+	c.save("appt-1", "S1", "OUTBOUND", "D08", "cpt-1600", 1, b.Add(time.Hour), w, end) // older replay, later instant
+	if got, _, _ := c.a.Get(ctx, "appt-1"); got.DoorCode != "D01" || got.Version != 2 {
+		t.Fatalf("an older replay overwrote the copy: %+v", got)
+	}
+	if d, _ := c.latest("S1", "cpt-1600", w, end); d != "D01" {
+		t.Fatalf("latest=%q, want D01", d)
+	}
+	if ok, err := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-1", DoorCode: "D06",
+		WindowStart: w, WindowEnd: end, Version: 2}); err != nil || ok {
+		t.Fatalf("same-version reschedule applied=%v err=%v", ok, err)
+	}
+	if ok, err := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-1", DoorCode: "D06",
+		WindowStart: w.Add(time.Hour), WindowEnd: end.Add(time.Hour), Version: 3}); err != nil || !ok {
+		t.Fatalf("reschedule applied=%v err=%v", ok, err)
+	}
+	if got, _, _ := c.a.Get(ctx, "appt-1"); got.DoorCode != "D06" || !got.WindowEnd.Equal(end.Add(time.Hour)) || got.Version != 3 {
+		t.Fatalf("copy after the reschedule = %+v", got)
+	}
+	if ok, _ := c.a.Reschedule(ctx, repository.AppointmentReschedule{AppointmentID: "appt-none", DoorCode: "D06", Version: 9}); ok {
+		t.Fatal("reschedule of an unknown appointment applied")
+	}
+	if ok, err := c.a.Cancel(ctx, "appt-1", 3); err != nil || ok {
+		t.Fatalf("same-version cancel applied=%v err=%v", ok, err)
+	}
+	if ok, err := c.a.Cancel(ctx, "appt-1", 4); err != nil || !ok {
+		t.Fatalf("cancel applied=%v err=%v", ok, err)
+	}
+	if d, _ := c.latest("S1", "cpt-1600", w, end); d != "D02" {
+		t.Fatalf("after the cancel latest=%q, want D02", d)
+	}
+	if _, ok, _ := c.a.Get(ctx, "appt-1"); !ok {
+		t.Fatal("the cancelled copy is gone")
+	}
+}

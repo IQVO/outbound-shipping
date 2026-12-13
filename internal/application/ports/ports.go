@@ -120,11 +120,12 @@ type LayoutCopy interface {
 }
 
 // AppointmentFinder finds the appointment copy a newly planned load takes
-// its door from: the OUTBOUND appointment of (site, cpt) booked last, or
-// false when the copy holds none. Inside a UnitOfWork it joins the
-// transaction carried in ctx.
+// its door from: of the BOOKED OUTBOUND appointments of (site, cpt) whose
+// window has not ended by now and does not start after cutoff (an unset
+// bound never excludes), the one booked last; false when none qualifies.
+// Inside a UnitOfWork it joins the transaction carried in ctx.
 type AppointmentFinder interface {
-	LatestOutboundForCpt(ctx context.Context, site shared.SiteID, cpt shared.CptID) (repository.Appointment, bool, error)
+	LatestLiveOutboundForCpt(ctx context.Context, site shared.SiteID, cpt shared.CptID, now, cutoff time.Time) (repository.Appointment, bool, error)
 }
 
 // AppointmentReader is the read side of the appointment copy: the carrier a
@@ -140,8 +141,16 @@ type AppointmentReader interface {
 // certifies, read back at ship-confirm by appointment id. Inside a
 // UnitOfWork it joins the transaction carried in ctx.
 type AppointmentCopy interface {
-	// Save upserts the appointment.
+	// Save upserts the appointment as BOOKED; a copy already at a newer
+	// version is left as it is (an older replay never overwrites it).
 	Save(ctx context.Context, a repository.Appointment) error
+	// Reschedule moves the copy to the new door and window when r.Version
+	// is newer than the stored one; false when the copy is unknown or
+	// already at that version or later.
+	Reschedule(ctx context.Context, r repository.AppointmentReschedule) (bool, error)
+	// Cancel marks the copy CANCELLED when version is newer than the
+	// stored one; false when the copy is unknown or already newer.
+	Cancel(ctx context.Context, id shared.AppointmentID, version int64) (bool, error)
 	// Get returns the appointment, or repository.ErrBolNotFound-free false.
 	Get(ctx context.Context, id shared.AppointmentID) (repository.Appointment, bool, error)
 }

@@ -88,9 +88,14 @@ func TestPlanningTakesTheLatestLiveOutboundAppointmentOfTheCutoff(t *testing.T) 
 		appts    []Appointment
 		wantDoor shared.DoorCode
 	}{
-		"latest booked wins": {appts: []Appointment{base, with(base, func(a *Appointment) { a.AppointmentID, a.DoorCode = "appt-2", "D02" })}, wantDoor: "D02"},
-		"re-booking moves the door": {appts: []Appointment{base, with(base, func(a *Appointment) { a.AppointmentID, a.DoorCode = "appt-2", "D02" }),
-			with(base, func(a *Appointment) { a.DoorCode, a.Version = "D03", 2 })}, wantDoor: "D03"},
+		"latest booked wins": {appts: []Appointment{with(base, func(a *Appointment) { a.AppointmentID = "appt-9" }),
+			with(base, func(a *Appointment) {
+				a.AppointmentID, a.DoorCode, a.BookedAt = "appt-2", "D02", tDock.Add(time.Minute)
+			})}, wantDoor: "D02"},
+		"re-booking moves the door": {appts: []Appointment{base, with(base, func(a *Appointment) {
+			a.AppointmentID, a.DoorCode, a.BookedAt = "appt-2", "D02", tDock.Add(time.Minute)
+		}),
+			with(base, func(a *Appointment) { a.DoorCode, a.Version, a.BookedAt = "D03", 2, tDock.Add(2*time.Minute) })}, wantDoor: "D03"},
 		"inbound never assigns":        {appts: []Appointment{with(base, func(a *Appointment) { a.Direction = "INBOUND" })}},
 		"another cutoff never assigns": {appts: []Appointment{with(base, func(a *Appointment) { a.CptID = "cpt-0900" })}},
 		"another site never assigns":   {appts: []Appointment{with(base, func(a *Appointment) { a.Site = "SITE-2" })}},
@@ -143,7 +148,7 @@ func with(a Appointment, f func(*Appointment)) Appointment {
 // failingFinder fails the remembered-appointment lookup.
 type failingFinder struct{ err error }
 
-func (f failingFinder) LatestOutboundForCpt(context.Context, shared.SiteID, shared.CptID) (repository.Appointment, bool, error) {
+func (f failingFinder) LatestLiveOutboundForCpt(context.Context, shared.SiteID, shared.CptID, time.Time, time.Time) (repository.Appointment, bool, error) {
 	return repository.Appointment{}, false, f.err
 }
 

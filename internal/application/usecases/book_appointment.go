@@ -51,7 +51,7 @@ func (uc *BookAppointment) Handle(ctx context.Context, eventID string, a Appoint
 			AppointmentID: a.AppointmentID, Site: a.Site, Direction: a.Direction,
 			DoorCode: a.DoorCode, CptID: a.CptID, Carrier: a.Carrier,
 			CarrierScac: a.CarrierScac, WindowStart: a.WindowStart,
-			WindowEnd: a.WindowEnd, Version: a.Version,
+			WindowEnd: a.WindowEnd, Version: a.Version, BookedAt: a.BookedAt,
 		}); err != nil {
 			return "", err
 		}

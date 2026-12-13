@@ -84,7 +84,9 @@ func newContractRig(t *testing.T) *contractRig {
 		Divert: &usecases.DivertPackage{Intake: intake, Packages: r.pkgs, Clock: clock},
 	}, logger)
 	r.dock = DockHandlers(DockUseCases{
-		Book: &usecases.BookAppointment{Intake: intake, Loads: r.loads, Copies: r.appts, Sink: sink, Clock: clock},
+		Book:       &usecases.BookAppointment{Intake: intake, Loads: r.loads, Copies: r.appts, Sink: sink, Clock: clock},
+		Reschedule: &usecases.RescheduleAppointment{Intake: intake, Copies: r.appts},
+		Cancel:     &usecases.CancelAppointment{Intake: intake, Copies: r.appts},
 	}, logger)
 	r.yard = YardHandlers(YardUseCases{
 		Dock:     &usecases.DockTrailer{Intake: intake, Loads: r.loads, Sink: sink, Clock: clock},

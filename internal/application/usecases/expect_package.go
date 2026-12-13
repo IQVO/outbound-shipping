@@ -194,22 +194,17 @@ func (uc *ExpectPackage) findOrPlan(ctx context.Context, key outboundload.LoadKe
 }
 
 // doorFromEarlierAppointment assigns a freshly planned load the door of the
-// OUTBOUND appointment of its (site, cpt) booked last, when that appointment
-// arrived before the load existed (BookAppointment then only kept the copy).
-// An appointment whose window already ended, or starts after the load's
-// cutoff, is not taken: it belongs to another run of the same cutoff. Same
-// unit of work as the plan.
+// BOOKED OUTBOUND appointment of its (site, cpt) booked last whose window is
+// live for this run (not ended by now, not starting after the load's
+// cutoff), when that appointment arrived before the load existed
+// (BookAppointment then only kept the copy). The window rule is part of the
+// lookup, so a later booking for another day's run never hides this one.
+// Same unit of work as the plan.
 func (uc *ExpectPackage) doorFromEarlierAppointment(ctx context.Context, load *outboundload.OutboundLoad) error {
-	appt, ok, err := uc.Appointments.LatestOutboundForCpt(ctx, load.SiteID(), load.CptID())
+	now := uc.Clock.Now()
+	appt, ok, err := uc.Appointments.LatestLiveOutboundForCpt(ctx, load.SiteID(), load.CptID(), now, load.Cutoff())
 	if err != nil || !ok {
 		return err
-	}
-	now := uc.Clock.Now()
-	if !appt.WindowEnd.IsZero() && appt.WindowEnd.Before(now) {
-		return nil
-	}
-	if !appt.WindowStart.IsZero() && appt.WindowStart.After(load.Cutoff()) {
-		return nil
 	}
 	return assignDoorFrom(ctx, uc.Loads, uc.Sink, load, appt.AppointmentID, appt.DoorCode, now)
 }

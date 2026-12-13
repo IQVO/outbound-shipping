@@ -35,6 +35,8 @@ type wiredPolicies struct {
 	expect      *usecases.ExpectPackage
 	divert      *usecases.DivertPackage
 	book        *usecases.BookAppointment
+	reschedule  *usecases.RescheduleAppointment
+	cancelAppt  *usecases.CancelAppointment
 	dock        *usecases.DockTrailer
 	doorWork    *usecases.RecordDoorWork
 	depart      *usecases.OnDeparture
@@ -90,6 +92,8 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 		expect:      expect,
 		divert:      divert,
 		book:        book,
+		reschedule:  &usecases.RescheduleAppointment{Intake: intake, Copies: appts},
+		cancelAppt:  &usecases.CancelAppointment{Intake: intake, Copies: appts},
 		dock:        dock,
 		doorWork:    &usecases.RecordDoorWork{Intake: intake, Copies: appts},
 		depart:      depart,
