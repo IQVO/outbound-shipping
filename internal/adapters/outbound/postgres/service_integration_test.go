@@ -89,7 +89,7 @@ func wired(t *testing.T) *wiring {
 		applyCpt: &usecases.ApplyCptSchedule{Intake: intake, Copies: copies},
 		applyLay: &usecases.ApplyLayout{Intake: intake, Copies: copies},
 		book:     &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock},
-		expect:   &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock},
+		expect:   &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: ids, Clock: clock},
 		dock:     &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock},
 		depart:   &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock},
 		stage:    &usecases.StagePackage{UoW: uow, Pkgs: pkgs, Layout: copies, Sink: sink, Clock: clock},

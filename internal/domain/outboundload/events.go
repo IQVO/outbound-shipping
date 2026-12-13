@@ -66,6 +66,20 @@ type LoadDoorAssigned struct {
 // EventName returns "LoadDoorAssigned".
 func (LoadDoorAssigned) EventName() string { return "LoadDoorAssigned" }
 
+// LoadDoorUnassigned is raised when a PLANNED load loses the door its
+// appointment gave it: the appointment was cancelled, or rescheduled out of
+// the load's run. The load waits for another appointment.
+type LoadDoorUnassigned struct {
+	Header
+	CptID         shared.CptID
+	PreviousDoor  shared.DoorCode
+	AppointmentID shared.AppointmentID
+	Reason        string
+}
+
+// EventName returns "LoadDoorUnassigned".
+func (LoadDoorUnassigned) EventName() string { return "LoadDoorUnassigned" }
+
 // LoadingStarted is raised when loading begins at the assigned door with the
 // docked trailer attached.
 type LoadingStarted struct {

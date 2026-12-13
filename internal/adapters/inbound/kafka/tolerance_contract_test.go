@@ -109,6 +109,8 @@ func TestUnknownDataKeysAreToleratedAtDecode(t *testing.T) {
 		path, channel, eventType string
 	}{
 		{"dock", dockPin, dockIntegrationChannel, TypeDockAppointmentBooked},
+		{"dock-rescheduled", dockPin, dockIntegrationChannel, TypeDockAppointmentRescheduled},
+		{"dock-cancelled", dockPin, dockIntegrationChannel, TypeDockAppointmentCancelled},
 		{"yard", yardPin, yardChannelKey, TypeTrailerDocked},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

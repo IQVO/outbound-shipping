@@ -253,7 +253,7 @@ func TestPinnedAsyncAPICoversSubscriptions(t *testing.T) {
 		{fulfillmentPin, FulfillmentTopic, []string{TypePackageManifested, TypePackageDiverted}},
 		{cptPin, CptTopic, []string{TypeCPTScheduleChanged}},
 		{layoutPin, LayoutTopic, []string{TypeZoneRegistered, TypeLocationSlotRegistered}},
-		{dockPin, dockIntegrationChannel, []string{TypeDockAppointmentBooked}},
+		{dockPin, dockIntegrationChannel, []string{TypeDockAppointmentBooked, TypeDockAppointmentRescheduled, TypeDockAppointmentCancelled}},
 		{yardPin, yardChannelKey, []string{TypeTrailerDocked, TypeDoorWorkCompleted, TypeTrailerDeparted}},
 		{selfPin, selfAnalyticsChannel, selfAnalyticsTypes()},
 	} {
@@ -319,7 +319,7 @@ func shortName(eventType string) string {
 // with the projector's grid both ways).
 func selfAnalyticsTypes() []string {
 	entityOf := map[string]string{
-		"LoadPlanned": "outboundload", "LoadDoorAssigned": "outboundload",
+		"LoadPlanned": "outboundload", "LoadDoorAssigned": "outboundload", "LoadDoorUnassigned": "outboundload",
 		"LoadingStarted": "outboundload", "LoadClosed": "outboundload",
 		"LoadReopened": "outboundload", "LoadCancelled": "outboundload",
 		"ShipmentConfirmed": "outboundload",

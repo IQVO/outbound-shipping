@@ -19,6 +19,7 @@ Every published event is also written to the analytics twin under the same Cloud
 | --- | --- | --- | --- | --- |
 | `LoadPlanned` | `com.warehouse.wms.outbound-shipping.outboundload.LoadPlanned` | `OutboundLoad.Plan` | the first manifested package of a cutoff key | analytics only |
 | `LoadDoorAssigned` | `...outboundload.LoadDoorAssigned` | `OutboundLoad.AssignDoor` | an outbound appointment names the load's cpt | analytics only |
+| `LoadDoorUnassigned` | `...outboundload.LoadDoorUnassigned` | `OutboundLoad.UnassignDoor` | a PLANNED load's appointment is cancelled or rescheduled out of its run (ADR 0016) | analytics only |
 | `LoadingStarted` | `...outboundload.LoadingStarted` | `OutboundLoad.StartLoading` | a trailer docked at the load's door | yard-management (intended) |
 | `LoadClosed` | `...outboundload.LoadClosed` | `OutboundLoad.CloseLoad` | the supervisor closes the load | yard-management (intended) |
 | `LoadReopened` | `...outboundload.LoadReopened` | `OutboundLoad.ReopenLoad` | the supervisor reopens a closed load | yard-management (intended) |

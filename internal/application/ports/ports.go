@@ -119,6 +119,15 @@ type LayoutCopy interface {
 	Place(ctx context.Context, code string) (repository.Place, bool, error)
 }
 
+// AppointmentFinder finds the appointment copy a newly planned load takes
+// its door from: of the BOOKED OUTBOUND appointments of (site, cpt) whose
+// window has not ended by now and does not start after cutoff (an unset
+// bound never excludes), the one booked last; false when none qualifies.
+// Inside a UnitOfWork it joins the transaction carried in ctx.
+type AppointmentFinder interface {
+	LatestLiveOutboundForCpt(ctx context.Context, site shared.SiteID, cpt shared.CptID, now, cutoff time.Time) (repository.Appointment, bool, error)
+}
+
 // AppointmentReader is the read side of the appointment copy: the carrier a
 // load's appointment named, by appointment id. The review reads (audit_load,
 // get_closure_checklist) hold this and nothing that can Save.
@@ -132,8 +141,20 @@ type AppointmentReader interface {
 // certifies, read back at ship-confirm by appointment id. Inside a
 // UnitOfWork it joins the transaction carried in ctx.
 type AppointmentCopy interface {
-	// Save upserts the appointment.
-	Save(ctx context.Context, a repository.Appointment) error
+	// Save upserts the appointment as BOOKED and reports whether it applied:
+	// a copy already at a newer version keeps its door, window, version and
+	// status (only the fields a tombstone could not know are filled in), so
+	// an older replay is not applied.
+	Save(ctx context.Context, a repository.Appointment) (bool, error)
+	// Reschedule moves the copy to the new door and window when r.Version
+	// is newer than the stored one; an appointment the copy never saw is
+	// inserted BOOKED at r.Version (a tombstone the late booking cannot
+	// overwrite). false when the copy is already at that version or later.
+	Reschedule(ctx context.Context, r repository.AppointmentReschedule) (bool, error)
+	// Cancel marks the copy CANCELLED when c.Version is newer than the
+	// stored one; an appointment the copy never saw is inserted CANCELLED
+	// at c.Version. false when the copy is already at that version or later.
+	Cancel(ctx context.Context, c repository.AppointmentCancel) (bool, error)
 	// Get returns the appointment, or repository.ErrBolNotFound-free false.
 	Get(ctx context.Context, id shared.AppointmentID) (repository.Appointment, bool, error)
 }

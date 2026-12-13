@@ -35,6 +35,8 @@ type wiredPolicies struct {
 	expect      *usecases.ExpectPackage
 	divert      *usecases.DivertPackage
 	book        *usecases.BookAppointment
+	reschedule  *usecases.RescheduleAppointment
+	cancelAppt  *usecases.CancelAppointment
 	dock        *usecases.DockTrailer
 	doorWork    *usecases.RecordDoorWork
 	depart      *usecases.OnDeparture
@@ -78,7 +80,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids}
 
 	// The consumer policies.
-	expect := &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock}
+	expect := &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: ids, Clock: clock}
 	divert := &usecases.DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	book := &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	dock := &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
@@ -90,6 +92,8 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 		expect:      expect,
 		divert:      divert,
 		book:        book,
+		reschedule:  &usecases.RescheduleAppointment{Intake: intake, Copies: appts, Loads: loads, Sink: sink, Clock: clock},
+		cancelAppt:  &usecases.CancelAppointment{Intake: intake, Copies: appts, Loads: loads, Sink: sink, Clock: clock},
 		dock:        dock,
 		doorWork:    &usecases.RecordDoorWork{Intake: intake, Copies: appts},
 		depart:      depart,

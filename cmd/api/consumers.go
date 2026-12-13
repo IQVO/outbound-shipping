@@ -43,7 +43,7 @@ func startConsumers(cfg config, logger *slog.Logger, uc wiredPolicies) []*worker
 		new("fulfillment", inboundkafka.NewFulfillmentConsumer(cfg.Brokers, g["FULFILLMENT_CONSUMER_GROUP"],
 			inboundkafka.FulfillmentUseCases{Expect: uc.expect, Divert: uc.divert}, logger)),
 		new("dock", inboundkafka.NewDockConsumer(cfg.Brokers, g["DOCK_CONSUMER_GROUP"],
-			inboundkafka.DockUseCases{Book: uc.book}, logger)),
+			inboundkafka.DockUseCases{Book: uc.book, Reschedule: uc.reschedule, Cancel: uc.cancelAppt}, logger)),
 		new("yard", inboundkafka.NewYardConsumer(cfg.Brokers, g["YARD_CONSUMER_GROUP"],
 			inboundkafka.YardUseCases{Dock: uc.dock, DoorWork: uc.doorWork, Depart: uc.depart}, logger)),
 		new("cpt", inboundkafka.NewCptConsumer(cfg.Brokers, g["CPT_CONSUMER_GROUP"],

@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed (2026-11-15). Nothing here is implemented; today's behaviour is unchanged and pinned by the
-`consumer_policy_rules.feature` scenario "An appointment that arrives before the load leaves the load without a door until another appointment arrives".
+Superseded by [ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment) (2026-12-13), which
+settles the open points below and is implemented. Originally proposed 2026-11-15.
 
 ## Context
 
@@ -12,7 +12,7 @@ Proposed (2026-11-15). Nothing here is implemented; today's behaviour is unchang
 path (`ExpectPackage`, on the first `PackageManifested` of a cutoff) never reads the appointment copy, so the
 load has no door until another appointment event for that cpt arrives. The operator workaround is to have
 dock-scheduling publish the booking again once the load exists
-([Troubleshooting](/docs/operations/troubleshooting#appointment-before-the-load-planned)).
+([Troubleshooting](/docs/operations/troubleshooting#appointment-before-the-load)).
 
 The records do not state the rule for the reverse order: ADR 0005 says `LoadDoorAssigned` is raised when "an
 outbound dock appointment names the load's cpt", ADR 0007 pins the contract, and the AsyncAPI says the door is

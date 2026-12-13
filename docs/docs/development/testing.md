@@ -34,7 +34,7 @@ Nine further `*_rules.feature` files pin the rules the documentation states (use
 |---|---|---|
 | `api_convention_rules.feature` | 16 | `Idempotency-Key` (missing, 1, 128, 129 characters, replay, retryable release, reuse), malformed bodies, problem shape, query-parameter errors and `limit` bounds, `/readyz`, CloudEvents type, source and key |
 | `bill_of_lading_rules.feature` | 6 | content, void with reason, void twice, `bol-not-found` |
-| `consumer_policy_rules.feature` | 28 | `ExpectPackage` cutoff resolution (days of week, site timezone), schedule and layout replacement, `BookAppointment` (including the appointment-before-load gap as today's behaviour), `DockTrailer`, `DivertPackage` |
+| `consumer_policy_rules.feature` | 29 | `ExpectPackage` cutoff resolution (days of week, site timezone), schedule and layout replacement, `BookAppointment` (including an appointment booked before its load, whose door planning assigns, ADR 0016), `DockTrailer`, `DivertPackage` |
 | `load_and_package_rules.feature` | 30 | `StagePackage`, `LoadPackage`, `UnloadPackage`, `CloseLoad` (short-ships, outstanding packages, diverted once) |
 | `load_board_rules.feature` | 9 | the adherence report after each fold, `loads_at_risk` horizon |
 | `load_lifecycle_rules.feature` | 10 | reopen, cancel, confirmed loads, the cutoff key that plans a fresh load |

@@ -102,6 +102,33 @@ type Appointment struct {
 	WindowStart   time.Time
 	WindowEnd     time.Time
 	Version       int64
+	// BookedAt is the producer's booking instant (the CloudEvents time of
+	// the DockAppointmentBooked); zero when unknown. "The latest booking"
+	// is ordered by it, never by when this service received it.
+	BookedAt time.Time
+	// Cancelled is true once a DockAppointmentCancelled was applied: the
+	// copy is kept but never gives a door.
+	Cancelled bool
+}
+
+// AppointmentReschedule is one DockAppointmentRescheduled applied to the
+// copy: the new door and window at the producer's version.
+type AppointmentReschedule struct {
+	AppointmentID shared.AppointmentID
+	Site          shared.SiteID
+	DoorCode      shared.DoorCode
+	WindowStart   time.Time
+	WindowEnd     time.Time
+	Version       int64
+}
+
+// AppointmentCancel is one DockAppointmentCancelled applied to the copy.
+// Site and DoorCode seed the tombstone when the copy never saw the booking.
+type AppointmentCancel struct {
+	AppointmentID shared.AppointmentID
+	Site          shared.SiteID
+	DoorCode      shared.DoorCode
+	Version       int64
 }
 
 // DoorWorkCompletion is the DoorWorkCompleted copy row (yard fixture

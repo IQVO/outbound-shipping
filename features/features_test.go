@@ -144,7 +144,7 @@ func newService() *service {
 		},
 		docking: usecases.Docking{TrailerID: "trl-91", Site: "SITE-1", DoorCode: "D04", DockedAt: bddDock},
 	}
-	s.expect = &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock}
+	s.expect = &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: ids, Clock: clock}
 	s.divert = &usecases.DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	s.book = &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	s.dock = &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
@@ -302,12 +302,9 @@ func (w *world) manifest(ctx context.Context, pkg, order string) error {
 		return nil
 	}
 	w.planned = true
-	// The appointment re-delivery now finds the load and assigns door D04.
-	if _, err := w.svc.book.Handle(ctx, "fx-book-assign", w.svc.appt); err != nil {
-		return err
-	}
-	// TrailerDocked attaches trl-91 and starts loading (the model's only
-	// StartLoading trigger).
+	// Planning the load took door D04 from the appointment the Background
+	// booked first (ExpectPackage, ADR 0016). TrailerDocked attaches trl-91
+	// and starts loading (the model's only StartLoading trigger).
 	if _, err := w.svc.dock.Handle(ctx, "fx-dock-1", w.svc.docking); err != nil {
 		return err
 	}
@@ -409,7 +406,7 @@ func registerSeedSteps(sc *godog.ScenarioContext, w *world) {
 				return fmt.Errorf("fixture mismatch: %s %s %s", appt, door, localTime)
 			}
 			// No load exists yet: the copy is saved, the booking ignored --
-			// the assignment replay happens on the first manifestation.
+			// planning the load on the first manifestation takes its door.
 			out, err := w.svc.book.Handle(w.ctx, "fx-book-early", w.svc.appt)
 			if err != nil {
 				return err
