@@ -108,7 +108,7 @@ func newRigWith(t *testing.T, rollbackAggregates bool) *rig {
 		appts: appts, departures: departures, processed: processed, board: memory.NewBoardStore(),
 		uow: uow, rec: rec, sink: sink, clock: clock, ids: &idsStub{},
 	}
-	r.expect = &ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: r.ids, Clock: clock}
+	r.expect = &ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: r.ids, Clock: clock}
 	r.divert = &DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	r.book = &BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	r.dock = &DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}

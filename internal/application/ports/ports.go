@@ -119,6 +119,14 @@ type LayoutCopy interface {
 	Place(ctx context.Context, code string) (repository.Place, bool, error)
 }
 
+// AppointmentFinder finds the appointment copy a newly planned load takes
+// its door from: the OUTBOUND appointment of (site, cpt) booked last, or
+// false when the copy holds none. Inside a UnitOfWork it joins the
+// transaction carried in ctx.
+type AppointmentFinder interface {
+	LatestOutboundForCpt(ctx context.Context, site shared.SiteID, cpt shared.CptID) (repository.Appointment, bool, error)
+}
+
 // AppointmentReader is the read side of the appointment copy: the carrier a
 // load's appointment named, by appointment id. The review reads (audit_load,
 // get_closure_checklist) hold this and nothing that can Save.

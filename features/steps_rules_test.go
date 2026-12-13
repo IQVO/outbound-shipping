@@ -147,7 +147,10 @@ func registerRulesFixtureSteps(sc *godog.ScenarioContext, w *world) {
 
 	sc.Step(`^the appointment names no carrier$`, func() error {
 		w.svc.appt.Carrier, w.svc.appt.CarrierScac = "", ""
-		return nil
+		// dock-scheduling re-books it without a carrier before the load
+		// exists: only the copy changes, and planning takes this version.
+		_, err := w.svc.book.Handle(w.ctx, "fx-book-no-carrier", w.svc.appt)
+		return err
 	})
 
 	sc.Step(`^an empty planned load "([^"]*)" exists for the "16:00" cutoff of site "SITE-1"$`,

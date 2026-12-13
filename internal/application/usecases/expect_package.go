@@ -37,9 +37,12 @@ type ExpectPackage struct {
 	Loads    ports.LoadRepo
 	Packages ports.PackageRepo
 	Copies   ports.CptCopy
-	Sink     ports.EventSink
-	IDs      ports.LoadIDs
-	Clock    ports.Clock
+	// Appointments is the appointment copy a freshly planned load takes its
+	// door from when the appointment arrived first (DoorFromAppointment).
+	Appointments ports.AppointmentFinder
+	Sink         ports.EventSink
+	IDs          ports.LoadIDs
+	Clock        ports.Clock
 }
 
 // Manifest is one PackageManifested, decoded from the producer's payload.
@@ -184,5 +187,29 @@ func (uc *ExpectPackage) findOrPlan(ctx context.Context, key outboundload.LoadKe
 	if err := uc.Sink.PublishLoadEvents(ctx, events...); err != nil {
 		return nil, false, err
 	}
+	if err := uc.doorFromEarlierAppointment(ctx, fresh); err != nil {
+		return nil, false, err
+	}
 	return fresh, true, nil
+}
+
+// doorFromEarlierAppointment assigns a freshly planned load the door of the
+// OUTBOUND appointment of its (site, cpt) booked last, when that appointment
+// arrived before the load existed (BookAppointment then only kept the copy).
+// An appointment whose window already ended, or starts after the load's
+// cutoff, is not taken: it belongs to another run of the same cutoff. Same
+// unit of work as the plan.
+func (uc *ExpectPackage) doorFromEarlierAppointment(ctx context.Context, load *outboundload.OutboundLoad) error {
+	appt, ok, err := uc.Appointments.LatestOutboundForCpt(ctx, load.SiteID(), load.CptID())
+	if err != nil || !ok {
+		return err
+	}
+	now := uc.Clock.Now()
+	if !appt.WindowEnd.IsZero() && appt.WindowEnd.Before(now) {
+		return nil
+	}
+	if !appt.WindowStart.IsZero() && appt.WindowStart.After(load.Cutoff()) {
+		return nil
+	}
+	return assignDoorFrom(ctx, uc.Loads, uc.Sink, load, appt.AppointmentID, appt.DoorCode, now)
 }

@@ -218,7 +218,7 @@ func seedOverTheApplicationsOwnUseCases(t *testing.T, url string) *seed {
 	}
 
 	expect := &usecases.ExpectPackage{
-		Intake: intake, Loads: loads, Packages: pkgs, Copies: copies,
+		Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: postgres.NewAppointments(pool),
 		Sink: sink, IDs: system.RandomIDs{}, Clock: system.Clock{},
 	}
 	for _, m := range []usecases.Manifest{

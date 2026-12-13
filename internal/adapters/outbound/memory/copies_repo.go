@@ -113,12 +113,17 @@ func NewCopies() *Copies {
 type Appointments struct {
 	mu           sync.Mutex
 	appointments map[shared.AppointmentID]repository.Appointment
+	bookedSeq    map[shared.AppointmentID]int64 // save order, the booked_at twin
+	seq          int64
 	doorWork     []repository.DoorWorkCompletion
 }
 
 // NewAppointments constructs an empty Appointments bundle.
 func NewAppointments() *Appointments {
-	return &Appointments{appointments: map[shared.AppointmentID]repository.Appointment{}}
+	return &Appointments{
+		appointments: map[shared.AppointmentID]repository.Appointment{},
+		bookedSeq:    map[shared.AppointmentID]int64{},
+	}
 }
 
 // Get implements ports.CptCopy.
@@ -176,7 +181,32 @@ func (c *Appointments) Save(_ context.Context, a repository.Appointment) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.appointments[a.AppointmentID] = a
+	c.seq++
+	c.bookedSeq[a.AppointmentID] = c.seq
 	return nil
+}
+
+// LatestOutboundForCpt implements ports.AppointmentFinder: the OUTBOUND
+// appointment of (site, cpt) saved last.
+func (c *Appointments) LatestOutboundForCpt(_ context.Context, site shared.SiteID, cpt shared.CptID) (repository.Appointment, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var (
+		best repository.Appointment
+		at   int64
+	)
+	if cpt == "" {
+		return best, false, nil
+	}
+	for id, a := range c.appointments {
+		if a.Site != site || a.CptID != cpt || a.Direction != "OUTBOUND" {
+			continue
+		}
+		if s := c.bookedSeq[id]; s > at {
+			best, at = a, s
+		}
+	}
+	return best, at > 0, nil
 }
 
 // Get implements ports.AppointmentCopy.

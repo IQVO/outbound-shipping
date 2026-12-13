@@ -242,6 +242,32 @@ func (a *Appointments) Get(ctx context.Context, id shared.AppointmentID) (reposi
 	return ap, true, nil
 }
 
+// LatestOutboundForCpt implements ports.AppointmentFinder: the OUTBOUND
+// appointment of (site, cpt) saved last (booked_at is reset on every
+// upsert; the id breaks a same-instant tie deterministically).
+func (a *Appointments) LatestOutboundForCpt(ctx context.Context, site shared.SiteID, cpt shared.CptID) (repository.Appointment, bool, error) {
+	if cpt == "" {
+		return repository.Appointment{}, false, nil
+	}
+	var ap repository.Appointment
+	err := queryFor(ctx, a.pool).QueryRow(ctx, `
+		SELECT appointment_id, site_id, direction, door_code, cpt_id, carrier,
+		       carrier_scac, window_start, window_end, version
+		FROM dock_appointments
+		WHERE site_id = $1 AND cpt_id = $2 AND direction = 'OUTBOUND'
+		ORDER BY booked_at DESC, appointment_id DESC
+		LIMIT 1`, site, cpt).
+		Scan(&ap.AppointmentID, &ap.Site, &ap.Direction, &ap.DoorCode, &ap.CptID,
+			&ap.Carrier, &ap.CarrierScac, &ap.WindowStart, &ap.WindowEnd, &ap.Version)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return repository.Appointment{}, false, nil
+		}
+		return repository.Appointment{}, false, fmt.Errorf("latest appointment of %s/%s: %w", site, cpt, err)
+	}
+	return ap, true, nil
+}
+
 // Record implements ports.DoorWorkCopy.
 func (a *Appointments) Record(ctx context.Context, w repository.DoorWorkCompletion) error {
 	_, err := queryFor(ctx, a.pool).Exec(ctx, `

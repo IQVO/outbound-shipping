@@ -254,10 +254,9 @@ Feature: Consumer policy rules - which facts plan a load, assign a door and star
     Then load "load-bdd1" has door "D07"
     And exactly 3 "LoadDoorAssigned" events were published
 
-  # The documented known gap (troubleshooting.md "Appointment before the load
-  # (planned)"): the door is not assigned from the saved copy when the load is
-  # planned later; another appointment event for the cpt assigns it.
-  Scenario: An appointment that arrives before the load leaves the load without a door until another appointment arrives
+  # An appointment booked before its load is kept in the copy; planning the
+  # load assigns that door with the same LoadDoorAssigned (ADR 0016).
+  Scenario: An appointment that arrives before the load gives the load its door when the load is planned
     Given site "SITE-1" in timezone "UTC" runs these cutoffs:
       | cpt      | local_time | ship_method | days |
       | cpt-1600 | 16:00      | STDOUT-2DAY |      |
@@ -265,10 +264,21 @@ Feature: Consumer policy rules - which facts plan a load, assign a door and star
     Then the consumer outcome is "ignored"
     And the appointment "appt-2211" is saved in the local copy
     When package "pkg-1029" of order "order-88421" is manifested for the cutoff "2026-11-06T16:00:00Z"
-    Then load "load-bdd1" has no door
-    When an "OUTBOUND" appointment "appt-2212" for cpt "cpt-1600" at door "D04" carried by "STDOUT" is booked
+    Then load "load-bdd1" has door "D04"
+    And exactly 1 "LoadDoorAssigned" event was published
+    When an "OUTBOUND" appointment "appt-2212" for cpt "cpt-1600" at door "D05" carried by "STDOUT" is booked
     Then the consumer outcome is "applied"
-    And load "load-bdd1" has door "D04"
+    And load "load-bdd1" has door "D05"
+    And exactly 2 "LoadDoorAssigned" events were published
+
+  Scenario: An appointment of another cutoff booked before the load leaves the load without a door
+    Given site "SITE-1" in timezone "UTC" runs these cutoffs:
+      | cpt      | local_time | ship_method | days |
+      | cpt-1600 | 16:00      | STDOUT-2DAY |      |
+    When an "OUTBOUND" appointment "appt-2211" for cpt "cpt-0900" at door "D04" carried by "STDOUT" is booked
+    And package "pkg-1029" of order "order-88421" is manifested for the cutoff "2026-11-06T16:00:00Z"
+    Then load "load-bdd1" has no door
+    And exactly 0 "LoadDoorAssigned" events were published
 
   # --- DockTrailer / RecordDoorWork --------------------------------------
 

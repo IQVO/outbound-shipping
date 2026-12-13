@@ -80,7 +80,7 @@ func newContractRig(t *testing.T) *contractRig {
 
 	r.fulfillment = FulfillmentHandlers(FulfillmentUseCases{
 		Expect: &usecases.ExpectPackage{Intake: intake, Loads: r.loads, Packages: r.pkgs,
-			Copies: r.copies, Sink: sink, IDs: ids, Clock: clock},
+			Copies: r.copies, Appointments: r.appts, Sink: sink, IDs: ids, Clock: clock},
 		Divert: &usecases.DivertPackage{Intake: intake, Packages: r.pkgs, Clock: clock},
 	}, logger)
 	r.dock = DockHandlers(DockUseCases{
