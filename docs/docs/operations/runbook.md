@@ -110,7 +110,7 @@ Readiness does **not** wait for the consumers to have joined their groups or for
 
 ## Kafka
 
-One broker platform-wide. The service never creates topics it consumes; it relies on the broker's auto-creation for topics it writes (`AllowAutoTopicCreation` on the writers). warehouse-infra asked for all seven topics to be pre-created before the first sync, and they were, on 2026-11-12 (see [What the apply needed](#what-the-apply-needed)).
+One broker platform-wide. The service never creates topics it consumes; each consumer waits for its topic to exist before joining its group ([ADR 0017](/docs/adr/0017-consumers-wait-for-their-topics-before-joining)); it relies on the broker's auto-creation for topics it writes (`AllowAutoTopicCreation` on the writers). warehouse-infra asked for all seven topics to be pre-created before the first sync, and they were, on 2026-11-12 (see [What the apply needed](#what-the-apply-needed)).
 
 | Direction | Topic | Group variable | Types |
 |---|---|---|---|
