@@ -64,3 +64,10 @@ departure event carried (`ErrSealMissing` without one).
 - A duplicate `TrailerDeparted` delivery must not confirm twice: the
   `SHIP_CONFIRMED` state itself is the guard (`ErrLoadConfirmed`), so the
   consumer's idempotency (dedupe on CloudEvents `id`) has a domain backstop.
+
+Amended 2026-12-19: "every package not loaded" means every package still waiting for its load (`EXPECTED` or
+`STAGED`), the same set the cutoff sweep flags. A `SHORT_SHIPPED` package was taken off the load by a supervisor
+(or the diversion policy) with a reason and is accounted for: `FlagMissedLoad` refuses it with
+`ErrInvalidTransition` like a `LOADED` or `SHIPPED` one, so a departure while the load is still `LOADING` raises
+no `PackageMissedLoad` for it (exception-management opens no case and order-management does not re-promise it).
+The event contract is unchanged; only a package that was never missed stops being reported.

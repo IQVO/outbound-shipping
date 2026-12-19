@@ -240,10 +240,10 @@ func (m *pkgModel) flagMissed(t *rapid.T) {
 	m.applyFlagMissed(t, cutoff, pmAt(t))
 }
 
-// applyFlagMissed raises PackageMissedLoad at most once; it changes no state (observation O1 in
-// PBT.md: a SHORT_SHIPPED package is accepted).
+// applyFlagMissed raises PackageMissedLoad at most once; it changes no state. Only EXPECTED and STAGED
+// packages can miss their load: LOADED, SHIPPED and SHORT_SHIPPED ones are refused (observation O1, fixed).
 func (m *pkgModel) applyFlagMissed(t *rapid.T, cutoff, at time.Time) {
-	want := pkgFirst(pkgGuard{m.in(StateLoaded, StateShipped), ErrInvalidTransition},
+	want := pkgFirst(pkgGuard{m.in(StateLoaded, StateShipped, StateShortShipped), ErrInvalidTransition},
 		pkgGuard{m.load == "", ErrLoadRequired}, pkgGuard{at.IsZero(), ErrNoTimestamp})
 	if !m.outcome(t, "flagMissed", m.p.FlagMissedLoad(cutoff, at), want) {
 		return
