@@ -59,7 +59,7 @@ var okFrom = map[string][]State{
 	"Unload":           {StateLoaded},
 	"MarkShipped":      {StateLoaded},
 	"MarkShortShipped": {StateExpected, StateStaged},
-	"FlagMissedLoad":   {StateExpected, StateStaged, StateShortShipped},
+	"FlagMissedLoad":   {StateExpected, StateStaged},
 }
 
 // okTo is where a successful command may leave a package from each state.
