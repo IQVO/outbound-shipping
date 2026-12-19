@@ -202,7 +202,7 @@ jobs:
   # ============================================================
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -210,6 +210,9 @@ jobs:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+      # Every domain package (all class-A aggregates: outboundload, shippingpackage,
+      # billoflading; plus shared and loadreview), one at a time. Keep the list equal
+      # to MUTATION_FAST_PKGS in the Makefile (MUTATION.md).
       - name: Mutation testing (fast subset — every domain package)
         run: |
           for pkg in shared outboundload shippingpackage billoflading loadreview; do
