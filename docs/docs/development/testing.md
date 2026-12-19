@@ -71,7 +71,9 @@ Scenarios tagged `@known-bug` describe a spec the code does not honour yet; the 
 
 ### Mutation testing
 
-`.gremlins.yaml` sets one worker, a timeout coefficient of 30 and thresholds `efficacy: 90` and `mutant-coverage: 90`. The fast gate (`make mutation`, CI `mutation-fast`) runs gremlins on each domain package in turn: `shared`, `outboundload`, `shippingpackage`, `billoflading`, `loadreview` (88 mutants, all killed, when ADR 0014 landed). The exhaustive run (`make mutation-full`, CI `mutation`) runs `./internal/domain` and is scheduled weekly (Monday 06:00 UTC), opening a `harness:red` issue when it fails.
+`.gremlins.yaml` sets one worker, a timeout coefficient of 30 and thresholds `efficacy: 99` and `mutant-coverage: 99` (plain numbers; gremlins fails at or below them). The per-PR gate (`make mutation`, CI `mutation-fast`) runs gremlins once per package of the Makefile's `MUTATION_FAST_PKGS`, which is every domain package: `shared`, `outboundload`, `shippingpackage`, `billoflading`, `loadreview`. `MUTATION.md` has the per-package numbers.
+
+The model-based rapid tests these runs measure (`TestOutboundLoadLifecycleProp`, `TestShippingPackageModelProp`, `TestBillOfLadingModelProp`, `TestIdempotencyRouterModelProp`, `TestServiceModelProp`) each run random command sequences against an independent model and check every return, error, event and invariant, with a `...Coverage` twin that fails when an action never ran; `PBT.md` (section "Model-based coverage") classifies every package, following the fleet rule `.claude/rules/fleet/property-and-fuzz-testing.md`. `make prop` runs every property test at 1000 checks per property (only the packages that import rapid). The exhaustive run (`make mutation-full`, CI `mutation`) runs `./internal/domain` and is scheduled weekly (Monday 06:00 UTC), opening a `harness:red` issue when it fails.
 
 ### Coverage gate
 
