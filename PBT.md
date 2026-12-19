@@ -99,3 +99,5 @@ SHIPPED branch of `markShipped` (a CLOSED load never has SHIPPED packages).
 - O6. An unloaded package goes back to STAGED with the staging location it had, which is empty when it was loaded
   straight off the line; such a package can never be staged at a lane afterwards (`Stage` answers
   `ErrInvalidTransition` for any location). Pinned by both models.
+
+- cloudevents.Decode tolerates member order and numbers beyond float64 inside `data` (harness-template decision 0003): the SDK failed the envelope, dropped the members after `data` or cut `data` short, so a valid event was rejected as not-a-CloudEvent. `cloudevents_order_test.go` pins it.
