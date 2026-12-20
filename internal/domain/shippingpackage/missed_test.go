@@ -57,6 +57,19 @@ func TestFlagMissedLoadRefusesLoadedAndShipped(t *testing.T) {
 	wantErr(t, shipped.FlagMissedLoad(sweepCutoff, sweepCutoff), ErrInvalidTransition)
 }
 
+// O1 (PBT.md): a short-shipped package was taken off the load by a supervisor with a reason: it is accounted for,
+// so it cannot miss the load (the sweep never lists it either).
+func TestFlagMissedLoadRefusesAShortShippedPackage(t *testing.T) {
+	p := expectedPackage(t)
+	mustDo(t, p.MarkShortShipped("DIVERTED", pkgAt))
+	p.PullEvents()
+	before := p.Version()
+	wantErr(t, p.FlagMissedLoad(sweepCutoff, sweepCutoff), ErrInvalidTransition)
+	if p.MissedFlagged() || p.Version() != before || len(p.PullEvents()) != 0 {
+		t.Fatalf("a refused flag changes nothing: flagged=%v version=%d", p.MissedFlagged(), p.Version())
+	}
+}
+
 func TestFlagMissedLoadValidates(t *testing.T) {
 	unassigned, err := Expect(ExpectInput{PackageID: "pkg-9", Site: "SITE-1", At: pkgAt})
 	if err != nil {

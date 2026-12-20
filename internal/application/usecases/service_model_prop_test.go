@@ -305,7 +305,7 @@ func (m *svcModel) depart(t *rapid.T, tr shared.TrailerID, seal string) {
 	default:
 		m.departs[tr] = append(m.departs[tr], &svcDeparture{seal: seal})
 		var want []svcEvent
-		for _, id := range m.pkgsOn(l.id, shippingpackage.StateExpected, shippingpackage.StateStaged, shippingpackage.StateShortShipped) {
+		for _, id := range m.pkgsOn(l.id, shippingpackage.StateExpected, shippingpackage.StateStaged) { // a short-shipped package is accounted for
 			if p := m.pkgs[id]; !p.missed {
 				p.missed = true
 				want = append(want, pkgEv("PackageMissedLoad", id))
