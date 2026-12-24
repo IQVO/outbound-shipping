@@ -94,6 +94,15 @@ erDiagram
         text door_code
         text appointment_id
     }
+    trailer_departures {
+        text site_id PK
+        text trailer_id PK
+        timestamptz departed_at PK
+        text seal_number
+        text event_id
+        timestamptz recorded_at
+        timestamptz consumed_at
+    }
     load_board {
         text load_id PK
         text site_id
@@ -148,11 +157,12 @@ Some columns are omitted for readability (`created_at`/`updated_at`, `dataschema
 | `zones`, `locations` | local copy of staging locations | PK `zone_id`, `location_code`; a location's site is its zone's site; empty `role` means Storage | layout consumer |
 | `dock_appointments` | local copy of appointments acted on | PK `appointment_id`; carrier and SCAC read back at ship-confirm | dock consumer |
 | `door_work_completions` | copy of `DoorWorkCompleted` | PK `(trailer_id, completed_at)` | yard consumer |
+| `trailer_departures` | copy of `TrailerDeparted` for attached trailers ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)) | PK `(site_id, trailer_id, departed_at)`; `consumed_at` null until a ship-confirm used it | `OnDeparture` (record), `CloseLoad` and `OnDeparture` (consume) |
 | `load_board` | LoadBoardView projection | PK `load_id`; index `(site_id, operating_date, cpt_id)` for the report | analytics consumer |
 | `outbox_events` | transactional outbox | PK `id`; `UNIQUE (event_id, topic)`; partial index of unpublished rows | use cases (insert), relay (drain) |
 | `processed_events` | inbox | PK `(consumer, event_id)` | every consumer |
-| `idempotency_keys` | stored answers of REST POSTs | PK `key`; `status` between 200 and 499; index on `created_at` | the Idempotency-Key middleware |
+| `idempotency_keys` | stored answers of REST POSTs: 2xx and FINAL refusals ([ADR 0012](/docs/adr/0012-every-problem-type-has-a-replay-class)); the CHECK still admits any 4xx; an answer older than 24h never replays ([ADR 0012 addendum](/docs/adr/0012-every-problem-type-has-a-replay-class)) | PK `key`; `status` between 200 and 499; index on `created_at` | the Idempotency-Key middleware (write), the idempotency-purge worker (delete expired) |
 
 Text keys that are compared or ordered in Go use the `"C"` collation so ordering and keyset comparisons follow byte order. The migration has a `.down.sql`; there is no other migration.
 
-There is no analytics database and no retention job: `outbox_events`, `processed_events` and `idempotency_keys` grow without a purge (see the [runbook](/docs/operations/runbook)).
+There is no analytics database. `idempotency_keys` is bounded: answers older than 24 hours never replay and the idempotency-purge worker deletes them hourly ([ADR 0012 addendum](/docs/adr/0012-every-problem-type-has-a-replay-class)). `outbox_events` and `processed_events` still grow without a purge (see the [runbook](/docs/operations/runbook)).

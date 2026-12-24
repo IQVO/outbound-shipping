@@ -43,6 +43,11 @@ id); only a genuinely new `TrailerDeparted` for the trailer would confirm
 the then-CLOSED load. The BDD scenario "A departure arriving before the
 load closes is handled, never confirmed" pins this end to end.
 
+Amended 2026-12-12: ADR 0015 supersedes this ordering note. The departure is
+now remembered, and the close that follows confirms the load with the
+remembered seal and departure time (the departure itself still never confirms a
+LOADING load). The BDD scenario above was rewritten accordingly.
+
 The bill of lading is issued with the confirmation, using the seal number the
 departure event carried (`ErrSealMissing` without one).
 
@@ -59,3 +64,10 @@ departure event carried (`ErrSealMissing` without one).
 - A duplicate `TrailerDeparted` delivery must not confirm twice: the
   `SHIP_CONFIRMED` state itself is the guard (`ErrLoadConfirmed`), so the
   consumer's idempotency (dedupe on CloudEvents `id`) has a domain backstop.
+
+Amended 2026-12-19: "every package not loaded" means every package still waiting for its load (`EXPECTED` or
+`STAGED`), the same set the cutoff sweep flags. A `SHORT_SHIPPED` package was taken off the load by a supervisor
+(or the diversion policy) with a reason and is accounted for: `FlagMissedLoad` refuses it with
+`ErrInvalidTransition` like a `LOADED` or `SHIPPED` one, so a departure while the load is still `LOADING` raises
+no `PackageMissedLoad` for it (exception-management opens no case and order-management does not re-promise it).
+The event contract is unchanged; only a package that was never missed stops being reported.

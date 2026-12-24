@@ -28,7 +28,7 @@ quadrantChart
 
 Source: `internal/domain/outboundload/load.go`, `internal/domain/outboundload/commands.go`, `internal/domain/shippingpackage/commands.go`, `internal/domain/billoflading/bol.go`, `internal/application/usecases/on_departure.go`, `internal/application/usecases/expect_package.go`, `internal/application/usecases/sweep_missed.go`, `internal/application/usecases/project_board.go`.
 
-Omitted: the other contexts (their points are on their own charts; the fleet plot is the [Core Domain Chart](https://iqvo.github.io/warehouse-docs/strategic-design/core-domain-chart) in warehouse-docs, which has no point for this context yet). The five slices are this page's reading of the code, not values taken from a design model: they place relative effort and distinctiveness, not measurements. All of them stay in quadrant 3 (Supporting) or on its edge.
+Omitted: the other contexts (their points are on their own charts; the fleet plot is the [Core Domain Chart](https://iqvo.github.io/warehouse-docs/strategic-design/core-domain-chart) in warehouse-docs, where this context is plotted at the same point as above, 0.40, 0.35, read on `origin/main` on 2026-11-11). The five slices are this page's reading of the code, not values taken from a design model: they place relative effort and distinctiveness, not measurements. All of them stay in quadrant 3 (Supporting) or on its edge.
 
 ## Classification: Supporting
 
@@ -42,7 +42,7 @@ The context point sits in **quadrant 3 (Supporting)** ([classification](/docs/dd
 
 | Slice | Reading | Why |
 | --- | --- | --- |
-| Ship-confirm on departure (`OnDeparture`) | highest differentiation, highest complexity | Three-way split on the load state, the seal rule, the once-only bill of lading, the "never confirm a loading load" decision of [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure). |
+| Ship-confirm on departure (`OnDeparture`) | highest differentiation, highest complexity | Three-way split on the load state, the seal rule, the once-only bill of lading, the "never confirm a loading load" decision of [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure) and the remembered departure that the close consumes ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)). |
 | Load planning from the manifest (`ExpectPackage`, `ResolveCutoff`) | middle | Resolves a manifested cutoff instant against a site's timezone schedule, with one open load per key and a retried race. |
 | Missed-load detection (`FlagMissedLoad`, `SweepMissedLoads`) | lower | A once-per-package flag raised by a sweep or by an early departure. |
 | Load board and adherence (`ProjectBoard`) | low | Plain counting over the own analytics stream. |

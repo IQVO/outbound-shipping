@@ -35,7 +35,7 @@ Own the last mile inside the building: staging, the outbound load, the physical 
 | **Execution context** | scans move packages through staged, loaded and shipped |
 | **Specification-lite** | the load plan is derived from the cutoff schedule, not authored here |
 | **Audit** | the bill of lading and the once-only missed-load fact |
-| **Gateway for downstream** | `ShipmentConfirmed` and `PackageMissedLoad` on `warehouse.outbound-shipping.events` are a published language for order-management, exception-management and (intended) network-fulfillment |
+| **Gateway for downstream** | `ShipmentConfirmed` and `PackageMissedLoad` on `warehouse.outbound-shipping.events` are a published language for order-management, exception-management and network-fulfillment (consumer built on its `develop`, not yet running) |
 | **Analysis (small)** | the load board and the adherence report |
 
 ## Inbound communication
@@ -54,13 +54,13 @@ Own the last mile inside the building: staging, the outbound load, the physical 
 | Close, reopen, cancel, void | dock supervisors | REST command | | load and document decisions |
 | Missed-load sweep | a scheduler | REST command | | flag missed packages |
 | Reads and adherence report | any client | REST query | | |
-| `loads_at_risk`, `missed_loads` | agents | MCP query (read-only) | | |
+| `loads_at_risk`, `missed_loads`, `audit_load` (L2), `get_closure_checklist` | agents | MCP query (read-only) | | |
 
 ## Outbound communication
 
 | Message | To | Type | Relationship |
 | --- | --- | --- | --- |
-| `ShipmentConfirmed` | order-management (implemented), network-fulfillment (intended, not implemented) | event | Open Host Service and Published Language |
+| `ShipmentConfirmed` | order-management (implemented), network-fulfillment (built on its `develop`, not yet running) | event | Open Host Service and Published Language |
 | `PackageMissedLoad` | order-management, exception-management (both implemented) | event | OHS and PL |
 | `LoadingStarted`, `LoadClosed`, `LoadReopened` | yard-management (intended, not implemented) | event | OHS and PL |
 | `LoadPlanned`, `LoadDoorAssigned`, `LoadCancelled`, `PackageStaged`, `PackageLoaded`, `PackageUnloaded`, `BillOfLadingIssued`, `BillOfLadingVoided` | no integration consumer; own projector via the analytics twin | event | |
@@ -74,7 +74,7 @@ See [Ubiquitous language](/docs/ddd/ubiquitous-language). Key terms: outbound lo
 - One open load per `(site, cpt, operating date, ship method)`, planned from the first manifested package.
 - Loading starts only from a physical docking at the load's door; there is no REST route to start it.
 - A load closes only when every package is loaded or short-shipped with a reason.
-- Ship-confirm follows the trailer's departure and needs a seal; a departure while the load is `LOADING` never confirms ([ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure)).
+- Ship-confirm follows the trailer's departure and needs a seal; a departure while the load is `LOADING` never confirms by itself, but it is remembered and the close that follows confirms the load with it ([ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure), [ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)).
 - A bill of lading is issued once per confirmed load and only with the yard's seal; voiding it does not undo the shipment.
 - `PackageMissedLoad` is raised at most once per package.
 - A manifest without a site or cutoff correlation plans nothing ([ADR 0003](/docs/adr/0003-package-manifested-carries-ship-correlation)).
@@ -95,5 +95,5 @@ Load adherence (`loads_closed / loads_total` per cutoff and date), packages miss
 
 - Who calls `POST /missed-load-sweeps` and when: nothing in the repository schedules it.
 - Who consumes `LoadingStarted`, `LoadClosed` and `LoadReopened`: yard-management declares no handler.
-- When network-fulfillment replaces its manual shipment confirmation with `ShipmentConfirmed` ([ADR 0004](/docs/adr/0004-shipment-confirmed-replaces-the-manual-network-confirmation)).
-- Whether the dock-scheduling pin should be refreshed from its `develop` AsyncAPI ([ADR 0006](/docs/adr/0006-yard-contract-pinned)).
+- When network-fulfillment's `ShipmentConfirmed` consumer, built on its `develop` (its PR 165), is deployed: the running pod predates it ([ADR 0004](/docs/adr/0004-shipment-confirmed-replaces-the-manual-network-confirmation)).
+- Whether the process-path-management, facility-layout and fulfillment-execution payloads should be pinned like the yard and dock-scheduling ones ([ADR 0007](/docs/adr/0007-dock-scheduling-contract-pinned) lists the first and last as follow-ups). The dock-scheduling pin itself is done and was refreshed in PR 18.

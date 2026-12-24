@@ -14,11 +14,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/cucumber/godog"
 
+	inboundhttp "github.com/claudioed/outbound-shipping/internal/adapters/inbound/http"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/events"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/memory"
 	"github.com/claudioed/outbound-shipping/internal/application/repository"
@@ -30,12 +33,19 @@ import (
 
 // TestFeatures runs every Gherkin feature under features/.
 func TestFeatures(t *testing.T) {
+	// Scenarios tagged @known-bug describe the SPEC behaviour the code does
+	// not honour yet; they are excluded unless BDD_TAGS selects them.
+	tags := os.Getenv("BDD_TAGS")
+	if tags == "" {
+		tags = "~@known-bug"
+	}
 	suite := godog.TestSuite{
 		ScenarioInitializer: InitializeScenario,
 		Options: &godog.Options{
 			Format:   "pretty",
 			Paths:    []string{"."},
 			Strict:   true,
+			Tags:     tags,
 			TestingT: t,
 		},
 	}
@@ -94,6 +104,20 @@ type service struct {
 	loadPkg  *usecases.LoadPackage
 	closeCmd *usecases.CloseLoad
 	sweep    *usecases.SweepMissedLoads
+
+	// The remaining use cases and the REST router the documentation-derived
+	// rules (features/*_rules.feature) drive: the same wiring cmd/api builds.
+	unload    *usecases.UnloadPackage
+	reopen    *usecases.ReopenLoad
+	cancel    *usecases.CancelLoad
+	voidBol   *usecases.VoidBillOfLading
+	doorWork  *usecases.RecordDoorWork
+	project   *usecases.ProjectBoard
+	queries   *usecases.Queries
+	board     *memory.BoardStore
+	readiness *inboundhttp.Readiness
+	router    http.Handler
+	depsDown  map[string]bool // dependencies the readiness probe reports unreachable
 }
 
 // newService wires the harness. The appointment and docking fixtures are
@@ -104,7 +128,8 @@ func newService() *service {
 	copies, appts := memory.NewCopies(), memory.NewAppointments()
 	processed := memory.NewProcessedEventRepo()
 	rec := memory.NewOutboxRecorder()
-	uow := memory.NewUnitOfWork(copies, processed, rec)
+	departures := memory.NewDepartures()
+	uow := memory.NewUnitOfWork(copies, processed, rec, departures)
 	sink := events.NewSink(rec)
 	clock := clockStub{t: bddDock}
 	ids := &seqIDs{}
@@ -119,18 +144,55 @@ func newService() *service {
 		},
 		docking: usecases.Docking{TrailerID: "trl-91", Site: "SITE-1", DoorCode: "D04", DockedAt: bddDock},
 	}
-	s.expect = &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock}
+	s.expect = &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: ids, Clock: clock}
 	s.divert = &usecases.DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	s.book = &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	s.dock = &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
-	s.depart = &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: s.bols, Copies: appts, Sink: sink, IDs: ids, Clock: clock}
+	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: s.bols, Copies: appts, Sink: sink, IDs: ids}
+	s.depart = &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	s.applyCpt = &usecases.ApplyCptSchedule{Intake: intake, Copies: copies}
 	s.applyLay = &usecases.ApplyLayout{Intake: intake, Copies: copies}
 	s.stage = &usecases.StagePackage{UoW: uow, Pkgs: pkgs, Layout: copies, Sink: sink, Clock: clock}
 	s.loadPkg = &usecases.LoadPackage{UoW: uow, Pkgs: pkgs, Loads: loads, Sink: sink, Clock: clock}
-	s.closeCmd = &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Sink: sink, Clock: clock}
+	s.closeCmd = &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	s.sweep = &usecases.SweepMissedLoads{UoW: uow, Pkgs: pkgs, Sink: sink, Clock: clock}
+	s.wireRules(uow, sink, clock, intake)
 	return s
+}
+
+// wireRules wires the use cases and the REST router the first six scenarios
+// did not need (cmd/api's buildHTTPServer over the in-memory doubles).
+func (s *service) wireRules(uow *memory.UnitOfWork, sink *events.Sink, clock clockStub, intake usecases.Intake) {
+	s.unload = &usecases.UnloadPackage{UoW: uow, Pkgs: s.pkgs, Sink: sink, Clock: clock}
+	s.reopen = &usecases.ReopenLoad{UoW: uow, Loads: s.loads, Sink: sink, Clock: clock}
+	s.cancel = &usecases.CancelLoad{UoW: uow, Loads: s.loads, Pkgs: s.pkgs, Sink: sink, Clock: clock}
+	s.voidBol = &usecases.VoidBillOfLading{UoW: uow, Bols: s.bols, Sink: sink, Clock: clock}
+	s.doorWork = &usecases.RecordDoorWork{Intake: intake, Copies: s.appts}
+	s.board = memory.NewBoardStore()
+	s.project = &usecases.ProjectBoard{Intake: intake, Board: s.board}
+	s.queries = &usecases.Queries{Loads: s.loads, Pkgs: s.pkgs, Bols: s.bols, Board: s.board, Clock: clock}
+	s.depsDown = map[string]bool{}
+	check := func(name string) func(context.Context) error {
+		return func(context.Context) error {
+			if s.depsDown[name] {
+				return fmt.Errorf("%s unreachable", name)
+			}
+			return nil
+		}
+	}
+	s.readiness = inboundhttp.NewReadiness(0, 0,
+		inboundhttp.Dependency{Name: "postgres", Check: check("postgres")},
+		inboundhttp.Dependency{Name: "kafka", Check: check("kafka")},
+	)
+	// The idempotency double shares the service's fixed clock so a stored
+	// answer is inside the TTL, exactly like the real pair (retention,
+	// ADR 0012 addendum).
+	idem := inboundhttp.NewIdempotency(memory.NewIdempotencyStoreWithClock(clock), uow, clock)
+	s.router = inboundhttp.NewRouter(&inboundhttp.Server{
+		Stage: s.stage, Load: s.loadPkg, Unload: s.unload, Close: s.closeCmd,
+		Reopen: s.reopen, Cancel: s.cancel, VoidBol: s.voidBol, Sweep: s.sweep,
+		Queries: s.queries, Idempotency: idem.Middleware, Readiness: s.readiness,
+	}, nil, "outbound-shipping")
 }
 
 // world is the per-scenario state on top of one wired service.
@@ -142,6 +204,7 @@ type world struct {
 	manifested map[string]string
 	lastDepart string // CloudEvents id of the last applied departure
 	lastInfo   usecases.Departure
+	rules      rulesState // per-scenario state of the documentation-derived rules
 }
 
 func newWorld() *world {
@@ -239,12 +302,9 @@ func (w *world) manifest(ctx context.Context, pkg, order string) error {
 		return nil
 	}
 	w.planned = true
-	// The appointment re-delivery now finds the load and assigns door D04.
-	if _, err := w.svc.book.Handle(ctx, "fx-book-assign", w.svc.appt); err != nil {
-		return err
-	}
-	// TrailerDocked attaches trl-91 and starts loading (the model's only
-	// StartLoading trigger).
+	// Planning the load took door D04 from the appointment the Background
+	// booked first (ExpectPackage, ADR 0016). TrailerDocked attaches trl-91
+	// and starts loading (the model's only StartLoading trigger).
 	if _, err := w.svc.dock.Handle(ctx, "fx-dock-1", w.svc.docking); err != nil {
 		return err
 	}
@@ -257,7 +317,9 @@ func (w *world) applyDeparture(ctx context.Context, eventID string, d usecases.D
 	if d.Site == "" {
 		d.Site = "SITE-1"
 	}
-	if _, err := w.svc.depart.Handle(ctx, eventID, d); err != nil {
+	out, err := w.svc.depart.Handle(ctx, eventID, d)
+	w.rules.outcome, w.rules.err = out, err
+	if err != nil {
 		return err
 	}
 	w.lastDepart = eventID
@@ -297,6 +359,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	registerScanSteps(sc, w)
 	registerDepartureSteps(sc, w)
 	registerAssertionSteps(sc, w)
+	registerRulesSteps(sc, w)
 }
 
 func registerSeedSteps(sc *godog.ScenarioContext, w *world) {
@@ -343,7 +406,7 @@ func registerSeedSteps(sc *godog.ScenarioContext, w *world) {
 				return fmt.Errorf("fixture mismatch: %s %s %s", appt, door, localTime)
 			}
 			// No load exists yet: the copy is saved, the booking ignored --
-			// the assignment replay happens on the first manifestation.
+			// planning the load on the first manifestation takes its door.
 			out, err := w.svc.book.Handle(w.ctx, "fx-book-early", w.svc.appt)
 			if err != nil {
 				return err
@@ -397,6 +460,14 @@ func registerScanSteps(sc *godog.ScenarioContext, w *world) {
 			}})
 			return err
 		})
+
+	sc.Step(`^the supervisor reopens the load$`, func() error {
+		if err := w.resolveLoad(w.ctx); err != nil {
+			return err
+		}
+		_, err := w.svc.reopen.Handle(w.ctx, w.loadID)
+		return err
+	})
 
 	sc.Step(`^the cutoff sweep runs at the cutoff$`, func() error {
 		_, _, err := w.svc.sweep.Handle(w.ctx, "SITE-1", bddCutoff)
@@ -514,6 +585,21 @@ func registerPublicationPayloadAssertions(sc *godog.ScenarioContext, w *world) {
 			row, _ := listed[0].(map[string]any)
 			if got := row["order_id"]; got != order {
 				return fmt.Errorf("confirmed order = %v, want %s", got, order)
+			}
+			return nil
+		})
+
+	sc.Step(`^the "([^"]*)" event carries seal "([^"]*)" and departure time "([^"]*)"$`,
+		func(event, seal, departedAt string) error {
+			data := w.firstPayload(event)
+			if data == nil {
+				return fmt.Errorf("no %s published to inspect", event)
+			}
+			if got, _ := data["seal_number"].(string); got != seal {
+				return fmt.Errorf("%s seal = %q, want %q", event, got, seal)
+			}
+			if got, _ := data["departed_at"].(string); got != departedAt {
+				return fmt.Errorf("%s departed_at = %q, want %q", event, got, departedAt)
 			}
 			return nil
 		})

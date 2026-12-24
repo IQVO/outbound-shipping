@@ -63,7 +63,7 @@ sequenceDiagram
     T->>DB: save load and outbox rows
 ```
 
-Source: `internal/application/usecases/book_appointment.go`, `internal/application/usecases/dock_trailer.go`, `internal/domain/outboundload/commands.go`. An appointment that is inbound, names no cpt, or arrives before a load of that cpt exists only updates the copy; assigning the door when the load is planned later is planned, not implemented ([Troubleshooting](/docs/operations/troubleshooting#appointment-before-the-load-planned)).
+Source: `internal/application/usecases/book_appointment.go`, `internal/application/usecases/dock_trailer.go`, `internal/domain/outboundload/commands.go`. An appointment that is inbound, names no cpt, or arrives before a load of that cpt exists only updates the copy; planning that load later assigns its door ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)).
 
 ## 3. Scans: stage, load, unload
 
@@ -87,7 +87,7 @@ sequenceDiagram
     I-->>Op: 200 package
 ```
 
-Source: `internal/application/usecases/scan_package.go`, `internal/adapters/inbound/http/idempotency.go`, `internal/adapters/inbound/http/handlers.go`. A refusal (`422 not-staging-location`, `409 wrong-load`) rolls the unit back and the 4xx answer is stored under the key; a 5xx is never stored.
+Source: `internal/application/usecases/scan_package.go`, `internal/adapters/inbound/http/idempotency.go`, `internal/adapters/inbound/http/handlers.go`. A refusal (`422 not-staging-location`, `409 wrong-load`) rolls the unit back; both are RETRYABLE ([ADR 0012](/docs/adr/0012-every-problem-type-has-a-replay-class)), so nothing is stored under the key and a retry executes again. A FINAL refusal (e.g. `400 bad-request`) is stored on its own after the rollback; a 5xx is never stored.
 
 ## 4. Close the load
 

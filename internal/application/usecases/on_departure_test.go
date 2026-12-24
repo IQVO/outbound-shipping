@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/memory"
 	"github.com/claudioed/outbound-shipping/internal/domain/shippingpackage"
@@ -101,6 +102,27 @@ func TestOnDepartureWhileLoadingFlagsAndNeverConfirms(t *testing.T) {
 	}
 }
 
+// O1 (PBT.md): a diverted (short-shipped) package is accounted for, not missed: a departure while the load
+// is still LOADING flags the package that waits for its load and never the short-shipped one.
+func TestOnDepartureWhileLoadingDoesNotFlagAShortShippedPackage(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	loadedLoad(t, r)
+	r.manifest(ctx, t, "ev-man-2", "pkg-2055", "order-88423")
+	r.manifest(ctx, t, "ev-man-3", "pkg-2056", "order-88424")
+	stagedAt(t, r, "pkg-2055")
+	if out, err := r.divert.Handle(ctx, "ev-div-1", "pkg-2056", time.Time{}); err != nil || out != OutcomeApplied {
+		t.Fatalf("divert pkg-2056: %v, %v", out, err)
+	}
+	departed(t, r, "ev-dep-1", "SL-4471")
+	if got := r.published("PackageMissedLoad"); got != 1 {
+		t.Fatalf("PackageMissedLoad x%d, want 1 (pkg-2055 only)", got)
+	}
+	if p, _ := r.pkgs.Get(ctx, "pkg-2056"); p.State() != shippingpackage.StateShortShipped || p.MissedFlagged() {
+		t.Fatalf("the short-shipped package must stay unflagged: %s flagged=%v", p.State(), p.MissedFlagged())
+	}
+}
+
 func TestOnDepartureAfterConfirmIsIgnored(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
@@ -147,7 +169,7 @@ func TestOnDepartureConfirmNeedsTheAppointmentCarrier(t *testing.T) {
 	// the copy store (simulating a copy lag): the BOL refuses an empty
 	// carrier and the confirm surfaces the refusal.
 	r.appts = memoryAppointmentsEmpty()
-	r.depart.Copies = r.appts
+	r.depart.Confirmer.Copies = r.appts
 	if _, err := r.close.Handle(ctx, loadID, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,114 @@
+{{- if .Values.a2a.enabled }}
+{{- include "outbound-shipping.requireDatabase" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "outbound-shipping.a2aFullname" . }}
+  labels:
+    {{- include "outbound-shipping.labels" . | nindent 4 }}
+    app.kubernetes.io/component: a2a
+spec:
+  replicas: {{ .Values.a2a.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "outbound-shipping.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: a2a
+  template:
+    metadata:
+      labels:
+        {{- include "outbound-shipping.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: a2a
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "outbound-shipping.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: a2a
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ include "outbound-shipping.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/app/a2a"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.a2a.service.targetPort }}
+              protocol: TCP
+          # Env contract verified against cmd/a2a (main.go, telemetry.go):
+          # A2A_ADDR, A2A_AGENT_URL, LOG_LEVEL, DATABASE_URL, (migration step
+          # only) MIGRATIONS_DATABASE_URL and the OpenTelemetry variables
+          # (internal/adapters/outbound/telemetry) - exactly the variables that
+          # binary reads, and nothing else. cmd/a2a is READ-ONLY (ADR 0013): it
+          # has no auth env, starts no outbox relay, runs no consumer and never
+          # dials Kafka (no KAFKA_BROKERS, no consumer groups, no outbox knob);
+          # the api ConfigMap is deliberately NOT mounted, so no Kafka, relay or
+          # group variable can leak into it. A2A_AGENT_URL is the absolute URL
+          # the Agent Card advertises (mandatory: the binary refuses to boot
+          # without it); it defaults to this release's in-cluster Service DNS
+          # name and is overridden by a2a.agentUrl.
+          env:
+            - name: A2A_ADDR
+              value: {{ .Values.a2a.httpAddr | quote }}
+            - name: A2A_AGENT_URL
+              value: {{ .Values.a2a.agentUrl | default (printf "http://%s.%s.svc.cluster.local:%v/" (include "outbound-shipping.a2aFullname" .) .Release.Namespace .Values.a2a.service.port) | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "outbound-shipping.databaseSecretName" . }}
+                  key: {{ .Values.database.existingSecretKey }}
+            {{- if .Values.database.migrationsExistingSecretKey }}
+            # cmd/a2a runs the idempotent embedded migrations on start (like
+            # the api and the mcp), so it needs the same direct-connection split.
+            - name: MIGRATIONS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "outbound-shipping.databaseSecretName" . }}
+                  key: {{ .Values.database.migrationsExistingSecretKey }}
+                  optional: true
+            {{- end }}
+            # OpenTelemetry, same variables as the api; service.name carries
+            # the -a2a suffix so the three Deployments never share a series.
+            {{- include "outbound-shipping.telemetryEnv" (dict "root" . "suffix" "-a2a") | nindent 12 }}
+            {{- range .Values.a2a.extraEnv }}
+            - {{ toYaml . | nindent 14 | trim }}
+            {{- end }}
+          # cmd/a2a serves GET /healthz (no /readyz: it has no drain gate), so
+          # every probe uses it.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.a2a.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

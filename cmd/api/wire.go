@@ -13,6 +13,7 @@ import (
 	outboundkafka "github.com/claudioed/outbound-shipping/internal/adapters/outbound/kafka"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/system"
+	"github.com/claudioed/outbound-shipping/internal/application/ports"
 	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 )
 
@@ -22,6 +23,7 @@ type application struct {
 	server    *http.Server
 	readiness *inboundhttp.Readiness
 	consumers []*worker
+	purge     *worker
 	relay     *worker
 	relaySink *outboundkafka.RelaySink
 	pool      closer
@@ -33,6 +35,8 @@ type wiredPolicies struct {
 	expect      *usecases.ExpectPackage
 	divert      *usecases.DivertPackage
 	book        *usecases.BookAppointment
+	reschedule  *usecases.RescheduleAppointment
+	cancelAppt  *usecases.CancelAppointment
 	dock        *usecases.DockTrailer
 	doorWork    *usecases.RecordDoorWork
 	depart      *usecases.OnDeparture
@@ -63,6 +67,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	bols := postgres.NewBolRepo(pool)
 	copies := postgres.NewCopies(pool)
 	appts := postgres.NewAppointments(pool)
+	departures := postgres.NewDepartures(pool)
 	processed := postgres.NewProcessedEventRepo(pool)
 	idemStore := postgres.NewIdempotencyStore(pool)
 	board := postgres.NewBoardStore(pool)
@@ -72,13 +77,14 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	clock := system.Clock{}
 	ids := system.RandomIDs{}
 	intake := usecases.Intake{UoW: uow, Processed: processed}
+	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids}
 
 	// The consumer policies.
-	expect := &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Sink: sink, IDs: ids, Clock: clock}
+	expect := &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: ids, Clock: clock}
 	divert := &usecases.DivertPackage{Intake: intake, Packages: pkgs, Clock: clock}
 	book := &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	dock := &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
-	depart := &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids, Clock: clock}
+	depart := &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	applyCpt := &usecases.ApplyCptSchedule{Intake: intake, Copies: copies}
 	applyLayout := &usecases.ApplyLayout{Intake: intake, Copies: copies}
 	project := &usecases.ProjectBoard{Intake: intake, Board: board}
@@ -86,6 +92,8 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 		expect:      expect,
 		divert:      divert,
 		book:        book,
+		reschedule:  &usecases.RescheduleAppointment{Intake: intake, Copies: appts, Loads: loads, Sink: sink, Clock: clock},
+		cancelAppt:  &usecases.CancelAppointment{Intake: intake, Copies: appts, Loads: loads, Sink: sink, Clock: clock},
 		dock:        dock,
 		doorWork:    &usecases.RecordDoorWork{Intake: intake, Copies: appts},
 		depart:      depart,
@@ -96,7 +104,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 
 	// The REST commands and the reads (the same Queries the MCP adapter
 	// serves; the projector feeds the board through its own consumer).
-	queries := &usecases.Queries{Loads: loads, Pkgs: pkgs, Bols: bols, Board: board, Clock: clock}
+	queries := &usecases.Queries{Loads: loads, Pkgs: pkgs, Bols: bols, Board: board, Clock: clock, Appointments: appts}
 	readiness := inboundhttp.NewReadiness(0, 0,
 		inboundhttp.Dependency{Name: "postgres", Check: pool.Ping},
 		inboundhttp.Dependency{Name: "kafka", Check: kafkaCheck(cfg.Brokers)},
@@ -104,18 +112,21 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	srv := buildHTTPServer(httpDeps{
 		uow: uow, loads: loads, pkgs: pkgs, bols: bols, copies: copies,
 		sink: sink, idemStore: idemStore, queries: queries,
-		readiness: readiness, clock: clock,
+		readiness: readiness, clock: clock, metrics: loadMetrics(logger),
+		departures: departures, confirmer: confirmer,
 	})
 
 	consumers := startConsumers(cfg, logger, policies)
+	purge := startIdempotencyPurge(idemStore, logger)
 	relaySink, relay := startRelay(cfg, outboxRepo, logger)
 
 	return &application{
 		server: &http.Server{
-			Addr: cfg.Addr, Handler: inboundhttp.NewRouter(srv), ReadHeaderTimeout: 5 * time.Second,
+			Addr: cfg.Addr, Handler: inboundhttp.NewRouter(srv, logger, cfg.ServiceName), ReadHeaderTimeout: 5 * time.Second,
 		},
 		readiness: readiness,
 		consumers: consumers,
+		purge:     purge,
 		relay:     relay,
 		relaySink: relaySink,
 		pool:      pool,
@@ -126,16 +137,19 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 // httpDeps bundles what buildHTTPServer needs; it exists only to keep the
 // helper's signature flat.
 type httpDeps struct {
-	uow       *postgres.UnitOfWork
-	loads     *postgres.LoadRepo
-	pkgs      *postgres.PackageRepo
-	bols      *postgres.BolRepo
-	copies    *postgres.Copies
-	sink      *events.Sink
-	idemStore *postgres.IdempotencyStore
-	queries   *usecases.Queries
-	readiness *inboundhttp.Readiness
-	clock     system.Clock
+	uow        *postgres.UnitOfWork
+	loads      *postgres.LoadRepo
+	pkgs       *postgres.PackageRepo
+	bols       *postgres.BolRepo
+	copies     *postgres.Copies
+	sink       *events.Sink
+	idemStore  *postgres.IdempotencyStore
+	queries    *usecases.Queries
+	departures *postgres.Departures
+	confirmer  *usecases.ShipConfirmer
+	readiness  *inboundhttp.Readiness
+	clock      system.Clock
+	metrics    ports.LoadMetrics
 }
 
 // buildHTTPServer wires the REST adapter: the scan and close commands, the
@@ -147,7 +161,7 @@ func buildHTTPServer(d httpDeps) *inboundhttp.Server {
 		Stage:   &usecases.StagePackage{UoW: d.uow, Pkgs: d.pkgs, Layout: d.copies, Sink: d.sink, Clock: d.clock},
 		Load:    &usecases.LoadPackage{UoW: d.uow, Pkgs: d.pkgs, Loads: d.loads, Sink: d.sink, Clock: d.clock},
 		Unload:  &usecases.UnloadPackage{UoW: d.uow, Pkgs: d.pkgs, Sink: d.sink, Clock: d.clock},
-		Close:   &usecases.CloseLoad{UoW: d.uow, Loads: d.loads, Pkgs: d.pkgs, Sink: d.sink, Clock: d.clock},
+		Close:   &usecases.CloseLoad{UoW: d.uow, Loads: d.loads, Pkgs: d.pkgs, Departures: d.departures, Confirmer: d.confirmer, Sink: d.sink, Clock: d.clock},
 		Reopen:  &usecases.ReopenLoad{UoW: d.uow, Loads: d.loads, Sink: d.sink, Clock: d.clock},
 		Cancel:  &usecases.CancelLoad{UoW: d.uow, Loads: d.loads, Pkgs: d.pkgs, Sink: d.sink, Clock: d.clock},
 		VoidBol: &usecases.VoidBillOfLading{UoW: d.uow, Bols: d.bols, Sink: d.sink, Clock: d.clock},
@@ -157,6 +171,7 @@ func buildHTTPServer(d httpDeps) *inboundhttp.Server {
 			return idem.Middleware(next)
 		},
 		Readiness: d.readiness,
+		Metrics:   d.metrics,
 	}
 }
 

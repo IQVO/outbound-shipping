@@ -16,16 +16,16 @@ info:
     and yard checks (ADR 0001, 0002).
 
 
-    **Published.** Four aggregates (YardVisit, Trailer, YardMove, YardCheck) raise 21 event types through a transactional
+    **Published.** Five aggregates (YardVisit, Trailer, YardMove, YardCheck, Inspection) raise 24 event types through a transactional
     outbox: the aggregate row and its events are written in ONE database transaction and a relay drains them to Kafka (at-least-once;
-    the CloudEvents `id` is stored with the outbox row). Eleven types are integration events on `warehouse.yard-management.events`
+    the CloudEvents `id` is stored with the outbox row). Fourteen types are integration events on `warehouse.yard-management.events`
     (VisitCheckedIn, VisitRejected, TrailerDocked, TrailerUndocked, SealExceptionRaised, TrailerDwellExceeded, YardCheckClosed, DoorWorkCompleted, TrailerDeparted,
-    TrailerSecured, TrailerSecuringReleased)
+    TrailerSecured, TrailerSecuringReleased, InspectionCompleted, InspectionFailed, TrailerDisplacementUnresolved)
     and are mirrored on `warehouse.yard-management.analytics` under the same id; the other ten are analytics-only and go
-    ONLY to the analytics topic. The key of every message is its aggregate root id (`visit_id`, `trailer_id`, `move_id`, `yard_check_id`).
+    ONLY to the analytics topic. The key of every message is its aggregate root id (`visit_id`, `trailer_id`, `move_id`, `yard_check_id`, `inspection_id`).
 
 
-    **Consumed (ADR 0003).** dock-scheduling (appointments and door closures), facility-layout (locations and zones) and inbound-receiving
+    **Consumed (ADR 0003).** dock-scheduling (appointments, door closures and the carrier registry), facility-layout (locations and zones) and inbound-receiving
     (ASNs and receipts) feed event-fed local copies; no sibling is ever called live. A message that is not a valid CloudEvents
     1.0 event is skipped; a valid event of an unlisted `type` is ignored; a payload that can never be applied is dead-lettered
     to `<topic>.dlq`; any other handler error is retried and dead-lettered after 5 attempts. Consumer groups come from `DOCK_SCHEDULING_CONSUMER_GROUP`,
@@ -36,7 +36,18 @@ info:
     charset=UTF-8`. `specversion`, `id`, `source` (`/warehouse/yard-management`), `type`, `subject`, `time`, `datacontenttype`
     (`application/json`) and `dataschema` (`urn:warehouse:yard-management:<events|analytics>:<EventName>:v1`) are all required.
     Type = `com.warehouse.wms.yard-management.<entity>.<EventName>`. `data` is snake_case, times are RFC 3339 UTC, `version`
-    is the aggregate version. A breaking payload change is a new `.v2` type, never a mutation.'
+    is the aggregate version. A breaking payload change is a new `.v2` type, never a mutation.
+
+
+    **Standard semantics (ADR 0018).** Partners read standard vocabularies, not this context''s private enums, so a fact whose meaning
+    a standard states exactly carries, as ADDITIVE optional `data` fields, `x12_status` (the ANSI X12 214 shipment status code),
+    `cbv_biz_step` (the GS1 EPCIS Core Business Vocabulary business step, as its `urn:epcglobal:cbv:bizstep:` URN) and
+    `cbv_disposition` (the CBV disposition, as its `urn:epcglobal:cbv:disp:` URN). The mapping is one table
+    (`internal/domain/standards`, listed in ADR 0018 with the official code names and sources): VisitCheckedIn, VisitCheckedOut and TrailerDeparted
+    (gate in and out), InspectionCompleted and InspectionFailed (inspection and its outcome) and TrailerHeld (for a damaged trailer or a broken
+    seal). Every other fact never carries them. A field is omitted, never null, when it has no honest value, so a payload with none
+    of them is byte-for-byte what it was before and a consumer that does not know them keeps working. The integration and
+    analytics twins carry identical `data`.'
 servers:
   production:
     host: kafka.warehouse-systems.internal:9092
@@ -63,6 +74,10 @@ channels:
         $ref: '#/components/messages/TrailerDwellExceeded'
       YardCheckClosed:
         $ref: '#/components/messages/YardCheckClosed'
+      InspectionCompleted:
+        $ref: '#/components/messages/InspectionCompleted'
+      InspectionFailed:
+        $ref: '#/components/messages/InspectionFailed'
       DoorWorkCompleted:
         $ref: '#/components/messages/DoorWorkCompleted'
       TrailerDeparted:
@@ -71,11 +86,17 @@ channels:
         $ref: '#/components/messages/TrailerSecured'
       TrailerSecuringReleased:
         $ref: '#/components/messages/TrailerSecuringReleased'
+      TrailerDisplacementUnresolved:
+        $ref: '#/components/messages/TrailerDisplacementUnresolved'
   yardManagementAnalytics:
     address: warehouse.yard-management.analytics
-    description: 'This service''s analytics stream, written by the SAME outbox pass: the eleven integration types again (same
+    description: 'This service''s analytics stream, written by the SAME outbox pass: the fourteen integration types again (same
       id, byte-identical payload, analytics dataschema) plus the ten analytics-only types. Consumed ONLY by this service''s
-      own projector.'
+      own projector. A consumed message whose payload can never be applied, or that the analytics store deterministically
+      rejects, is dead-lettered at once to `warehouse.yard-management.analytics.dlq` (the fleet `<topic>.dlq` convention)
+      and the offset committed past it; the dead letter is the untouched message (same key and value) with the headers
+      `x-dlq-source-topic` (`warehouse.yard-management.analytics`) and `x-dlq-cause` (the refusal reason) added. A transient
+      handler error is never dead-lettered: the same message is retried with capped backoff.'
     messages:
       VisitCheckedInAnalytics:
         $ref: '#/components/messages/VisitCheckedInAnalytics'
@@ -99,6 +120,8 @@ channels:
         $ref: '#/components/messages/SealExceptionRaisedAnalytics'
       TrailerDwellExceededAnalytics:
         $ref: '#/components/messages/TrailerDwellExceededAnalytics'
+      TrailerDisplacementUnresolvedAnalytics:
+        $ref: '#/components/messages/TrailerDisplacementUnresolvedAnalytics'
       TrailerHeldAnalytics:
         $ref: '#/components/messages/TrailerHeldAnalytics'
       TrailerHoldReleasedAnalytics:
@@ -119,9 +142,14 @@ channels:
         $ref: '#/components/messages/YardMoveCancelledAnalytics'
       YardCheckClosedAnalytics:
         $ref: '#/components/messages/YardCheckClosedAnalytics'
+      InspectionCompletedAnalytics:
+        $ref: '#/components/messages/InspectionCompletedAnalytics'
+      InspectionFailedAnalytics:
+        $ref: '#/components/messages/InspectionFailedAnalytics'
   dockSchedulingEvents:
     address: warehouse.dock-scheduling.events
-    description: dock-scheduling's integration topic (key = appointment_id; closures key = site_id).
+    description: dock-scheduling's integration topic (key = appointment_id; closures key = site_id; carrier registry events
+      key = scac).
     messages:
       ConsumedDockAppointmentBooked:
         $ref: '#/components/messages/ConsumedDockAppointmentBooked'
@@ -135,6 +163,12 @@ channels:
         $ref: '#/components/messages/ConsumedDoorClosureScheduled'
       ConsumedDoorClosureLifted:
         $ref: '#/components/messages/ConsumedDoorClosureLifted'
+      ConsumedCarrierRegistered:
+        $ref: '#/components/messages/ConsumedCarrierRegistered'
+      ConsumedCarrierSuspended:
+        $ref: '#/components/messages/ConsumedCarrierSuspended'
+      ConsumedCarrierReinstated:
+        $ref: '#/components/messages/ConsumedCarrierReinstated'
   facilityEvents:
     address: warehouse.facility.events
     description: facility-layout's Published Language (camelCase payloads; key = locationCode or zoneId).
@@ -163,9 +197,9 @@ operations:
     channel:
       $ref: '#/channels/yardManagementEvents'
     summary: Publish the integration events of the yard.
-    description: 'Publishes the eleven integration event types. TrailerSecured and TrailerSecuringReleased (ADR 0013) have no consumer yet: they are the safety interlock facts of the yard. Consumers: outbound-shipping (TrailerDocked, DoorWorkCompleted, TrailerDeparted), dock-scheduling (VisitCheckedIn, TrailerDocked,
-      TrailerUndocked), inbound-receiving (TrailerDocked), dock-scheduling (VisitRejected), exception-management (VisitRejected,
-      SealExceptionRaised, TrailerDwellExceeded, YardCheckClosed).'
+    description: 'Publishes the fourteen integration event types. TrailerDisplacementUnresolved (ADR 0022) has no consumer yet. TrailerSecured and TrailerSecuringReleased (ADR 0013) and InspectionCompleted (ADR 0015) have no consumer yet: they are the safety interlock facts and the inspection audit record of the yard. Consumers: outbound-shipping (TrailerDocked, DoorWorkCompleted, TrailerDeparted), dock-scheduling (VisitCheckedIn, TrailerDocked,
+      TrailerUndocked), inbound-receiving (VisitCheckedIn), dock-scheduling (VisitRejected), exception-management (VisitRejected,
+      SealExceptionRaised, TrailerDwellExceeded, YardCheckClosed). InspectionFailed has no consumer yet: exception-management is its planned consumer (ADR 0015).'
     messages:
     - $ref: '#/channels/yardManagementEvents/messages/VisitCheckedIn'
     - $ref: '#/channels/yardManagementEvents/messages/VisitRejected'
@@ -178,6 +212,9 @@ operations:
     - $ref: '#/channels/yardManagementEvents/messages/TrailerDeparted'
     - $ref: '#/channels/yardManagementEvents/messages/TrailerSecured'
     - $ref: '#/channels/yardManagementEvents/messages/TrailerSecuringReleased'
+    - $ref: '#/channels/yardManagementEvents/messages/InspectionCompleted'
+    - $ref: '#/channels/yardManagementEvents/messages/InspectionFailed'
+    - $ref: '#/channels/yardManagementEvents/messages/TrailerDisplacementUnresolved'
   publishYardManagementAnalytics:
     action: send
     channel:
@@ -196,6 +233,7 @@ operations:
     - $ref: '#/channels/yardManagementAnalytics/messages/TrailerDepartedAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/SealExceptionRaisedAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/TrailerDwellExceededAnalytics'
+    - $ref: '#/channels/yardManagementAnalytics/messages/TrailerDisplacementUnresolvedAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/TrailerHeldAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/TrailerHoldReleasedAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/TrailerSecuredAnalytics'
@@ -206,13 +244,16 @@ operations:
     - $ref: '#/channels/yardManagementAnalytics/messages/YardMoveCompletedAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/YardMoveCancelledAnalytics'
     - $ref: '#/channels/yardManagementAnalytics/messages/YardCheckClosedAnalytics'
+    - $ref: '#/channels/yardManagementAnalytics/messages/InspectionCompletedAnalytics'
+    - $ref: '#/channels/yardManagementAnalytics/messages/InspectionFailedAnalytics'
     x-no-consumer-reason: Consumed only by this service's own projector (cmd/yard-projector).
   receiveDockSchedulingEvents:
     action: receive
     channel:
       $ref: '#/channels/dockSchedulingEvents'
-    summary: Receive appointments and door closures.
-    description: Feeds the AppointmentView and DoorClosureView; NoShowFreesHolding reacts to DockAppointmentNoShow and DockAppointmentCancelled.
+    summary: Receive appointments, door closures and carrier registry facts.
+    description: Feeds the AppointmentView and DoorClosureView (NoShowFreesHolding reacts to DockAppointmentNoShow and
+      DockAppointmentCancelled) and the CarrierView, the local copy of the carrier registry keyed by SCAC (ADR 0016).
     messages:
     - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedDockAppointmentBooked'
     - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedDockAppointmentRescheduled'
@@ -220,6 +261,9 @@ operations:
     - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedDockAppointmentNoShow'
     - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedDoorClosureScheduled'
     - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedDoorClosureLifted'
+    - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedCarrierRegistered'
+    - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedCarrierSuspended'
+    - $ref: '#/channels/dockSchedulingEvents/messages/ConsumedCarrierReinstated'
   receiveFacilityEvents:
     action: receive
     channel:
@@ -246,7 +290,7 @@ components:
     VisitCheckedIn:
       name: VisitCheckedIn
       title: VisitCheckedIn
-      summary: A tractor and driver passed the gate. Consumed by dock-scheduling (ArrivalFromGate).
+      summary: A tractor and driver passed the gate. Consumed by dock-scheduling (ArrivalFromGate) and inbound-receiving.
       description: '`type` = `com.warehouse.wms.yard-management.yardvisit.VisitCheckedIn`; subject and key = `visit_id`; dataschema
         `urn:warehouse:yard-management:events:VisitCheckedIn:v1`.'
       contentType: application/cloudevents+json
@@ -292,12 +336,14 @@ components:
               requires_temperature_control: false
             arrived_at: '2026-11-05T14:02:11Z'
             version: 1
+            x12_status: I1
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:arriving
       tags:
       - name: yardvisit
     VisitCheckedInAnalytics:
       name: VisitCheckedIn
       title: VisitCheckedIn
-      summary: A tractor and driver passed the gate. Consumed by dock-scheduling (ArrivalFromGate).
+      summary: A tractor and driver passed the gate. Consumed by dock-scheduling (ArrivalFromGate) and inbound-receiving.
       description: '`type` = `com.warehouse.wms.yard-management.yardvisit.VisitCheckedIn`; subject and key = `visit_id`; dataschema
         `urn:warehouse:yard-management:analytics:VisitCheckedIn:v1`. Byte-identical payload to the integration topic.'
       contentType: application/cloudevents+json
@@ -343,6 +389,8 @@ components:
               requires_temperature_control: false
             arrived_at: '2026-11-05T14:02:11Z'
             version: 1
+            x12_status: I1
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:arriving
       tags:
       - name: yardvisit
     VisitRejected:
@@ -459,12 +507,14 @@ components:
             departed_at: '2026-11-05T15:40:00Z'
             on_site_minutes: 98
             version: 2
+            x12_status: OA
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:departing
       tags:
       - name: yardvisit
     TrailerDocked:
       name: TrailerDocked
       title: TrailerDocked
-      summary: A trailer is at a door. Consumed by dock-scheduling (ActualDoorWins) and inbound-receiving.
+      summary: A trailer is at a door. Consumed by dock-scheduling (ActualDoorWins) and outbound-shipping.
       description: '`type` = `com.warehouse.wms.yard-management.trailer.TrailerDocked`; subject and key = `trailer_id`; dataschema
         `urn:warehouse:yard-management:events:TrailerDocked:v1`.'
       contentType: application/cloudevents+json
@@ -510,7 +560,7 @@ components:
     TrailerDockedAnalytics:
       name: TrailerDocked
       title: TrailerDocked
-      summary: A trailer is at a door. Consumed by dock-scheduling (ActualDoorWins) and inbound-receiving.
+      summary: A trailer is at a door. Consumed by dock-scheduling (ActualDoorWins) and outbound-shipping.
       description: '`type` = `com.warehouse.wms.yard-management.trailer.TrailerDocked`; subject and key = `trailer_id`; dataschema
         `urn:warehouse:yard-management:analytics:TrailerDocked:v1`. Byte-identical payload to the integration topic.'
       contentType: application/cloudevents+json
@@ -823,6 +873,8 @@ components:
             version: 8
             seal_state: null
             seal_class: null
+            x12_status: OA
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:departing
       tags:
       - name: trailer
     TrailerDepartedAnalytics:
@@ -865,12 +917,15 @@ components:
             version: 8
             seal_state: null
             seal_class: null
+            x12_status: OA
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:departing
       tags:
       - name: trailer
     TrailerSecured:
       name: TrailerSecured
       title: TrailerSecured
       summary: A docked trailer was secured by a vehicle restraint or wheel chocks (the dock safety interlock, ADR 0013).
+      x-no-consumer-reason: 'No consumer yet, by design: the dock safety interlock fact of this yard; the actionable outcome is the door work that follows it.'
       description: '`type` = `com.warehouse.wms.yard-management.trailer.TrailerSecured`; subject and key = `trailer_id`;
         dataschema `urn:warehouse:yard-management:events:TrailerSecured:v1`. Raised by SecureTrailer (ADR 0013); idempotent for the same method, so a repeat raises nothing.'
       contentType: application/cloudevents+json
@@ -948,6 +1003,7 @@ components:
       name: TrailerSecuringReleased
       title: TrailerSecuringReleased
       summary: The securing of a docked trailer was released (restraint off or chocks removed, ADR 0013).
+      x-no-consumer-reason: 'No consumer yet, by design: the dock safety interlock fact of this yard; the actionable outcome is the door work that follows it.'
       description: '`type` = `com.warehouse.wms.yard-management.trailer.TrailerSecuringReleased`; subject and key = `trailer_id`;
         dataschema `urn:warehouse:yard-management:events:TrailerSecuringReleased:v1`. Raised by ReleaseTrailerSecuring (ADR 0013); required before a trailer leaves its door.'
       contentType: application/cloudevents+json
@@ -1173,6 +1229,97 @@ components:
             location_code: WH1-YARD-P014
       tags:
       - name: trailer
+    TrailerDisplacementUnresolved:
+      name: TrailerDisplacementUnresolved
+      title: TrailerDisplacementUnresolved
+      summary: A trailer stands at a door that closed or a slot that retired and no relocation move could be requested
+        (door work in progress, still secured, or no free compatible spot), or the relocation request itself is refused.
+        Raised once per stay.
+      description: '`type` = `com.warehouse.wms.yard-management.trailer.TrailerDisplacementUnresolved`; subject and key =
+        `trailer_id`; dataschema `urn:warehouse:yard-management:events:TrailerDisplacementUnresolved:v1`.'
+      x-no-consumer-reason: 'No consumer yet: the yard''s own exception that a closed door or a retired slot still holds a trailer
+        it could not relocate; exception-management is the candidate reader (ADR 0022).'
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.yard-management.trailer.TrailerDisplacementUnresolved
+            dataschema:
+              const: urn:warehouse:yard-management:events:TrailerDisplacementUnresolved:v1
+            data:
+              $ref: '#/components/schemas/TrailerDisplacementUnresolvedData'
+      examples:
+      - name: TrailerDisplacementUnresolved
+        payload:
+          specversion: '1.0'
+          id: 7f3c9a52-1b8d-4e6f-9a07-000000000031
+          source: /warehouse/yard-management
+          type: com.warehouse.wms.yard-management.trailer.TrailerDisplacementUnresolved
+          subject: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+          time: '2026-11-05T14:00:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:yard-management:events:TrailerDisplacementUnresolved:v1
+          data:
+            trailer_id: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+            site_id: WH1
+            visit_id: vis-1a2b3c4d
+            location_kind: DOOR
+            location_code: WH1-DOCK-D07
+            reason: DOOR_CLOSED
+            door_work: IN_PROGRESS
+            detail: door work is in progress
+            flagged_at: '2026-11-05T14:00:00Z'
+            version: 9
+      tags:
+      - name: trailer
+    TrailerDisplacementUnresolvedAnalytics:
+      name: TrailerDisplacementUnresolved
+      title: TrailerDisplacementUnresolved
+      summary: A trailer stands at a door that closed or a slot that retired and no relocation move could be requested
+        (door work in progress, still secured, or no free compatible spot), or the relocation request itself is refused.
+        Raised once per stay.
+      description: '`type` = `com.warehouse.wms.yard-management.trailer.TrailerDisplacementUnresolved`; subject and key =
+        `trailer_id`; dataschema `urn:warehouse:yard-management:analytics:TrailerDisplacementUnresolved:v1`. Byte-identical payload to the integration
+        topic.'
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.yard-management.trailer.TrailerDisplacementUnresolved
+            dataschema:
+              const: urn:warehouse:yard-management:analytics:TrailerDisplacementUnresolved:v1
+            data:
+              $ref: '#/components/schemas/TrailerDisplacementUnresolvedData'
+      examples:
+      - name: TrailerDisplacementUnresolved
+        payload:
+          specversion: '1.0'
+          id: 7f3c9a52-1b8d-4e6f-9a07-000000000031
+          source: /warehouse/yard-management
+          type: com.warehouse.wms.yard-management.trailer.TrailerDisplacementUnresolved
+          subject: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+          time: '2026-11-05T14:00:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:yard-management:analytics:TrailerDisplacementUnresolved:v1
+          data:
+            trailer_id: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+            site_id: WH1
+            visit_id: vis-1a2b3c4d
+            location_kind: DOOR
+            location_code: WH1-DOCK-D07
+            reason: DOOR_CLOSED
+            door_work: IN_PROGRESS
+            detail: door work is in progress
+            flagged_at: '2026-11-05T14:00:00Z'
+            version: 9
+      tags:
+      - name: trailer
     TrailerHeldAnalytics:
       name: TrailerHeld
       title: TrailerHeld
@@ -1207,6 +1354,7 @@ components:
             site_id: WH1
             reason: DAMAGED
             version: 4
+            cbv_disposition: urn:epcglobal:cbv:disp:damaged
       tags:
       - name: trailer
     TrailerHoldReleasedAnalytics:
@@ -1453,6 +1601,192 @@ components:
             version: 2
       tags:
       - name: yardmove
+    InspectionCompleted:
+      name: InspectionCompleted
+      title: InspectionCompleted
+      summary: An inspection of a trailer was completed, PASSED or FAILED (ADR 0015). The audit record of every inspection; no consumer yet.
+      description: '`type` = `com.warehouse.wms.yard-management.inspection.InspectionCompleted`; subject and key = `inspection_id`;
+        dataschema `urn:warehouse:yard-management:events:InspectionCompleted:v1`. Raised by CompleteInspection (ADR 0015); the inspection is final once completed, so the payload carries no version. A template is versioned and an inspection keeps the version it was opened from (template_version).'
+      contentType: application/cloudevents+json
+      x-no-consumer-reason: 'No consumer yet, by design: the audit record of every inspection; the actionable failure reaches exception-management as InspectionFailed.'
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.yard-management.inspection.InspectionCompleted
+            dataschema:
+              const: urn:warehouse:yard-management:events:InspectionCompleted:v1
+            data:
+              $ref: '#/components/schemas/InspectionCompletedData'
+      examples:
+      - name: InspectionCompleted
+        payload:
+          specversion: '1.0'
+          id: 7f3c9a52-1b8d-4e6f-9a07-000000000022
+          source: /warehouse/yard-management
+          type: com.warehouse.wms.yard-management.inspection.InspectionCompleted
+          subject: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+          time: '2026-11-05T14:30:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:yard-management:events:InspectionCompleted:v1
+          data:
+            inspection_id: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+            site_id: WH1
+            trailer_id: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+            visit_id: visit-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+            template_id: tractor-trailer-17-point
+            template_version: 1
+            gate: PRE_DOCK
+            outcome: FAILED
+            condition_grade: DAMAGED
+            completed_at: '2026-11-05T14:30:00Z'
+            failed_item_codes:
+            - fifth-wheel
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:inspecting
+            cbv_disposition: urn:epcglobal:cbv:disp:non_conformant
+      tags:
+      - name: inspection
+    InspectionCompletedAnalytics:
+      name: InspectionCompleted
+      title: InspectionCompleted
+      summary: An inspection of a trailer was completed, PASSED or FAILED (ADR 0015). The audit record of every inspection; no consumer yet.
+      description: '`type` = `com.warehouse.wms.yard-management.inspection.InspectionCompleted`; subject and key = `inspection_id`;
+        dataschema `urn:warehouse:yard-management:analytics:InspectionCompleted:v1`. Raised by CompleteInspection (ADR 0015); the inspection is final once completed, so the payload carries no version. A template is versioned and an inspection keeps the version it was opened from (template_version). Byte-identical payload to the integration
+        topic.'
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.yard-management.inspection.InspectionCompleted
+            dataschema:
+              const: urn:warehouse:yard-management:analytics:InspectionCompleted:v1
+            data:
+              $ref: '#/components/schemas/InspectionCompletedData'
+      examples:
+      - name: InspectionCompleted
+        payload:
+          specversion: '1.0'
+          id: 7f3c9a52-1b8d-4e6f-9a07-000000000022
+          source: /warehouse/yard-management
+          type: com.warehouse.wms.yard-management.inspection.InspectionCompleted
+          subject: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+          time: '2026-11-05T14:30:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:yard-management:analytics:InspectionCompleted:v1
+          data:
+            inspection_id: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+            site_id: WH1
+            trailer_id: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+            visit_id: visit-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+            template_id: tractor-trailer-17-point
+            template_version: 1
+            gate: PRE_DOCK
+            outcome: FAILED
+            condition_grade: DAMAGED
+            completed_at: '2026-11-05T14:30:00Z'
+            failed_item_codes:
+            - fifth-wheel
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:inspecting
+            cbv_disposition: urn:epcglobal:cbv:disp:non_conformant
+      tags:
+      - name: inspection
+    InspectionFailed:
+      name: InspectionFailed
+      title: InspectionFailed
+      summary: A required item of an inspection failed (ADR 0015); the trailer is held in the same step unless it already was. The intended consumer, exception-management, is not built yet (ADR 0015).
+      x-no-consumer-reason: 'No consumer yet, by design: the failed check holds the trailer in the same instant (ADR 0015), so enforcement is local; this event is the audit fact of that failure.'
+      description: '`type` = `com.warehouse.wms.yard-management.inspection.InspectionFailed`; subject and key = `inspection_id`;
+        dataschema `urn:warehouse:yard-management:events:InspectionFailed:v1`. Raised by CompleteInspection (ADR 0015) only for a FAILED inspection, after InspectionCompleted; hold_placed is false when the trailer already carried a hold.'
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.yard-management.inspection.InspectionFailed
+            dataschema:
+              const: urn:warehouse:yard-management:events:InspectionFailed:v1
+            data:
+              $ref: '#/components/schemas/InspectionFailedData'
+      examples:
+      - name: InspectionFailed
+        payload:
+          specversion: '1.0'
+          id: 7f3c9a52-1b8d-4e6f-9a07-000000000023
+          source: /warehouse/yard-management
+          type: com.warehouse.wms.yard-management.inspection.InspectionFailed
+          subject: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+          time: '2026-11-05T14:30:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:yard-management:events:InspectionFailed:v1
+          data:
+            inspection_id: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+            site_id: WH1
+            trailer_id: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+            template_id: tractor-trailer-17-point
+            gate: PRE_DOCK
+            failed_items:
+            - item_code: fifth-wheel
+              note: cracked weld at the coupling plate
+              required: true
+            failed_at: '2026-11-05T14:30:00Z'
+            hold_placed: true
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:inspecting
+            cbv_disposition: urn:epcglobal:cbv:disp:non_conformant
+      tags:
+      - name: inspection
+    InspectionFailedAnalytics:
+      name: InspectionFailed
+      title: InspectionFailed
+      summary: A required item of an inspection failed (ADR 0015); the trailer is held in the same step unless it already was. The intended consumer, exception-management, is not built yet (ADR 0015).
+      description: '`type` = `com.warehouse.wms.yard-management.inspection.InspectionFailed`; subject and key = `inspection_id`;
+        dataschema `urn:warehouse:yard-management:analytics:InspectionFailed:v1`. Raised by CompleteInspection (ADR 0015) only for a FAILED inspection, after InspectionCompleted; hold_placed is false when the trailer already carried a hold. Byte-identical payload to the integration
+        topic.'
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.yard-management.inspection.InspectionFailed
+            dataschema:
+              const: urn:warehouse:yard-management:analytics:InspectionFailed:v1
+            data:
+              $ref: '#/components/schemas/InspectionFailedData'
+      examples:
+      - name: InspectionFailed
+        payload:
+          specversion: '1.0'
+          id: 7f3c9a52-1b8d-4e6f-9a07-000000000023
+          source: /warehouse/yard-management
+          type: com.warehouse.wms.yard-management.inspection.InspectionFailed
+          subject: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+          time: '2026-11-05T14:30:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:yard-management:analytics:InspectionFailed:v1
+          data:
+            inspection_id: insp-5b6c7d8e-9f01-4a2b-8c3d-4e5f60718293
+            site_id: WH1
+            trailer_id: trl-8f7e6d5c-4b3a-4291-8071-6f5e4d3c2b1a
+            template_id: tractor-trailer-17-point
+            gate: PRE_DOCK
+            failed_items:
+            - item_code: fifth-wheel
+              note: cracked weld at the coupling plate
+              required: true
+            failed_at: '2026-11-05T14:30:00Z'
+            hold_placed: true
+            cbv_biz_step: urn:epcglobal:cbv:bizstep:inspecting
+            cbv_disposition: urn:epcglobal:cbv:disp:non_conformant
+      tags:
+      - name: inspection
     YardCheckClosed:
       name: YardCheckClosed
       title: YardCheckClosed
@@ -1757,6 +2091,114 @@ components:
             closure_id: clo-6a7b8c9d-0e1f-4203-9415-263748596a7b
             door_code: WH1-DOCK-D01
             version: 2
+      tags:
+      - name: consumed
+    ConsumedCarrierRegistered:
+      name: CarrierRegistered
+      title: CarrierRegistered
+      summary: A carrier was registered or updated; fills the CarrierView. Key = scac.
+      description: A carrier was registered or updated, the whole snapshot; fills the CarrierView, the local copy of the
+        carrier registry (ADR 0016). Key = scac. The producer's own contract, restated here and never imported (ADR 0003).
+        `type` = `com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered`.
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered
+            data:
+              $ref: '#/components/schemas/ConsumedCarrierRegisteredData'
+      examples:
+      - name: CarrierRegistered
+        payload:
+          specversion: '1.0'
+          id: c1d2e3f4-0000-4000-8000-912388457201
+          source: /warehouse/dock-scheduling
+          type: com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered
+          subject: ACMF
+          time: '2026-11-10T15:00:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:dock-scheduling:events:CarrierRegistered:v1
+          data:
+            scac: ACMF
+            name: ACME Freight
+            usdot: '1234567'
+            mc: MC654321
+            status: ACTIVE
+            reason: null
+            suspended_at: null
+            version: 1
+      tags:
+      - name: consumed
+    ConsumedCarrierSuspended:
+      name: CarrierSuspended
+      title: CarrierSuspended
+      summary: A carrier was suspended; the copy keeps the name and identifiers. Key = scac.
+      description: A carrier was suspended; the copy keeps the name and identifiers and only the standing, the reason and
+        the version change. Key = scac. The producer's own contract, restated here and never imported (ADR 0003). `type`
+        = `com.warehouse.wms.dock-scheduling.carrier.CarrierSuspended`.
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.dock-scheduling.carrier.CarrierSuspended
+            data:
+              $ref: '#/components/schemas/ConsumedCarrierSuspendedData'
+      examples:
+      - name: CarrierSuspended
+        payload:
+          specversion: '1.0'
+          id: c1d2e3f4-0000-4000-8000-528850146632
+          source: /warehouse/dock-scheduling
+          type: com.warehouse.wms.dock-scheduling.carrier.CarrierSuspended
+          subject: ACMF
+          time: '2026-11-10T15:30:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:dock-scheduling:events:CarrierSuspended:v1
+          data:
+            scac: ACMF
+            reason: insurance lapsed
+            suspended_at: '2026-11-10T15:30:00Z'
+            version: 2
+      tags:
+      - name: consumed
+    ConsumedCarrierReinstated:
+      name: CarrierReinstated
+      title: CarrierReinstated
+      summary: A suspended carrier was reinstated. Key = scac.
+      description: A suspended carrier was reinstated; the standing becomes ACTIVE and the suspension reason is cleared.
+        Key = scac. The producer's own contract, restated here and never imported (ADR 0003). `type`
+        = `com.warehouse.wms.dock-scheduling.carrier.CarrierReinstated`.
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+        - $ref: '#/components/schemas/CloudEventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: com.warehouse.wms.dock-scheduling.carrier.CarrierReinstated
+            data:
+              $ref: '#/components/schemas/ConsumedCarrierReinstatedData'
+      examples:
+      - name: CarrierReinstated
+        payload:
+          specversion: '1.0'
+          id: c1d2e3f4-0000-4000-8000-736143055847
+          source: /warehouse/dock-scheduling
+          type: com.warehouse.wms.dock-scheduling.carrier.CarrierReinstated
+          subject: ACMF
+          time: '2026-11-10T16:00:00Z'
+          datacontenttype: application/json
+          dataschema: urn:warehouse:dock-scheduling:events:CarrierReinstated:v1
+          data:
+            scac: ACMF
+            reinstated_at: '2026-11-10T16:00:00Z'
+            version: 3
       tags:
       - name: consumed
     ConsumedZoneRegistered:
@@ -2079,6 +2521,14 @@ components:
           type:
           - string
           - 'null'
+        carrier_flag:
+          type:
+          - string
+          - 'null'
+          enum:
+          - SUSPENDED
+          - null
+          description: Additive (ADR 0016). SUSPENDED when the gate admitted the visit of a carrier dock-scheduling has suspended, under the FLAG action of the yard policy; null otherwise.
         trailers:
           type: array
           items:
@@ -2178,6 +2628,13 @@ components:
         version:
           type: integer
           minimum: 1
+        x12_status:
+          type: string
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The ANSI X12 214 shipment status code (element 1650, AT7-01) this fact corresponds to: `I1` (In-Gate): the visit passed the gate in.'
+        cbv_biz_step:
+          type: string
+          pattern: '^urn:epcglobal:cbv:bizstep:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 business step, in its URN form: `urn:epcglobal:cbv:bizstep:arriving` (an object arrives at a location; the CBV''s own example is a truckload arriving into a yard).'
     VisitRejectedData:
       type: object
       required:
@@ -2208,6 +2665,7 @@ components:
           - SEAL_MISMATCH
           - TRAILER_ALREADY_ON_SITE
           - SITE_REQUEST
+          - CARRIER_SUSPENDED
         rejected_at:
           type: string
           format: date-time
@@ -2239,6 +2697,13 @@ components:
         version:
           type: integer
           minimum: 2
+        x12_status:
+          type: string
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The ANSI X12 214 shipment status code (element 1650, AT7-01) this fact corresponds to: `OA` (Out-Gate): the visit left the site through the gate.'
+        cbv_biz_step:
+          type: string
+          pattern: '^urn:epcglobal:cbv:bizstep:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 business step, in its URN form: `urn:epcglobal:cbv:bizstep:departing` (an object leaves a location on its way to a destination).'
     TrailerDockedData:
       type: object
       required:
@@ -2506,6 +2971,13 @@ components:
           - H
           - null
           description: Additive, optional. The ISO 17712 class of the seal (I, S or H); null when none was declared.
+        x12_status:
+          type: string
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The ANSI X12 214 shipment status code (element 1650, AT7-01) this fact corresponds to: `OA` (Out-Gate): the trailer left the site through the gate.'
+        cbv_biz_step:
+          type: string
+          pattern: '^urn:epcglobal:cbv:bizstep:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 business step, in its URN form: `urn:epcglobal:cbv:bizstep:departing` (an object leaves a location on its way to a destination).'
     TrailerSecuredData:
       type: object
       required:
@@ -2614,6 +3086,61 @@ components:
           type:
           - string
           - 'null'
+    TrailerDisplacementUnresolvedData:
+      type: object
+      required:
+      - trailer_id
+      - site_id
+      - visit_id
+      - location_kind
+      - location_code
+      - reason
+      - door_work
+      - detail
+      - flagged_at
+      - version
+      properties:
+        trailer_id:
+          type: string
+        site_id:
+          type: string
+        visit_id:
+          type:
+          - string
+          - 'null'
+        location_kind:
+          type: string
+          enum:
+          - SPOT
+          - DOOR
+        location_code:
+          type: string
+        reason:
+          type: string
+          description: DOOR_CLOSED (a dock-scheduling closure of the door became effective) or SLOT_RETIRED (facility-layout
+            decommissioned the spot or door).
+          enum:
+          - DOOR_CLOSED
+          - SLOT_RETIRED
+        door_work:
+          description: The door work of a trailer at a door (null at a spot).
+          type:
+          - string
+          - 'null'
+          enum:
+          - WAITING
+          - IN_PROGRESS
+          - DONE
+          - null
+        detail:
+          type: string
+          description: Why no relocation was requested.
+        flagged_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
     TrailerHeldData:
       type: object
       required:
@@ -2637,6 +3164,10 @@ components:
         version:
           type: integer
           minimum: 1
+        cbv_disposition:
+          type: string
+          pattern: '^urn:epcglobal:cbv:disp:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 disposition, in its URN form: `urn:epcglobal:cbv:disp:damaged` when `reason` is DAMAGED, `urn:epcglobal:cbv:disp:container_open` when it is SEAL_BROKEN; omitted for the other reasons, which no CBV disposition says.'
     TrailerHoldReleasedData:
       type: object
       required:
@@ -2813,6 +3344,134 @@ components:
         version:
           type: integer
           minimum: 2
+    InspectionCompletedData:
+      type: object
+      required:
+      - inspection_id
+      - site_id
+      - trailer_id
+      - visit_id
+      - template_id
+      - template_version
+      - gate
+      - outcome
+      - condition_grade
+      - completed_at
+      - failed_item_codes
+      properties:
+        inspection_id:
+          type: string
+        site_id:
+          type: string
+        trailer_id:
+          type: string
+        visit_id:
+          type:
+          - string
+          - 'null'
+        template_id:
+          type: string
+        template_version:
+          type: integer
+          minimum: 1
+          description: The version of the template the inspection was opened from (a snapshot; later versions never rewrite it).
+        gate:
+          type: string
+          enum:
+          - PRE_DOCK
+          - PRE_LOAD
+          - PRE_DEPARTURE
+          - ON_DEMAND
+        outcome:
+          type: string
+          enum:
+          - PASSED
+          - FAILED
+        condition_grade:
+          type:
+          - string
+          - 'null'
+          enum:
+          - CLEAN
+          - DIRTY
+          - ODOUR
+          - DAMAGED
+          - null
+        completed_at:
+          type: string
+          format: date-time
+        failed_item_codes:
+          type: array
+          items:
+            type: string
+          description: Empty for a PASSED inspection.
+        cbv_biz_step:
+          type: string
+          pattern: '^urn:epcglobal:cbv:bizstep:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 business step, in its URN form: `urn:epcglobal:cbv:bizstep:inspecting` (reviewing objects for physical or documentation defects).'
+        cbv_disposition:
+          type: string
+          pattern: '^urn:epcglobal:cbv:disp:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 disposition, in its URN form: `urn:epcglobal:cbv:disp:conformant` when `outcome` is PASSED, `urn:epcglobal:cbv:disp:non_conformant` when it is FAILED.'
+    InspectionFailedData:
+      type: object
+      required:
+      - inspection_id
+      - site_id
+      - trailer_id
+      - template_id
+      - gate
+      - failed_items
+      - failed_at
+      - hold_placed
+      properties:
+        inspection_id:
+          type: string
+        site_id:
+          type: string
+        trailer_id:
+          type: string
+        template_id:
+          type: string
+        gate:
+          type: string
+          enum:
+          - PRE_DOCK
+          - PRE_LOAD
+          - PRE_DEPARTURE
+          - ON_DEMAND
+        failed_items:
+          type: array
+          description: Every item that recorded FAIL, in template order.
+          items:
+            type: object
+            required:
+            - item_code
+            - note
+            - required
+            properties:
+              item_code:
+                type: string
+              note:
+                type:
+                - string
+                - 'null'
+              required:
+                type: boolean
+        failed_at:
+          type: string
+          format: date-time
+        hold_placed:
+          type: boolean
+          description: true when this inspection placed a hold on the trailer; false when the trailer was already held.
+        cbv_biz_step:
+          type: string
+          pattern: '^urn:epcglobal:cbv:bizstep:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 business step, in its URN form: `urn:epcglobal:cbv:bizstep:inspecting` (reviewing objects for physical or documentation defects).'
+        cbv_disposition:
+          type: string
+          pattern: '^urn:epcglobal:cbv:disp:[a-z_]+$'
+          description: 'Additive, optional (ADR 0018), omitted when absent (never null). The GS1 EPCIS Core Business Vocabulary 2.0 disposition, in its URN form: `urn:epcglobal:cbv:disp:non_conformant` (the outcome of a failed inspection).'
     YardCheckClosedData:
       type: object
       required:
@@ -3044,6 +3703,76 @@ components:
           type: string
         door_code:
           type: string
+        version:
+          type: integer
+          minimum: 1
+    ConsumedCarrierRegisteredData:
+      type: object
+      required:
+      - scac
+      - version
+      properties:
+        scac:
+          type: string
+        name:
+          type:
+          - string
+          - 'null'
+        usdot:
+          type:
+          - string
+          - 'null'
+        mc:
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+        reason:
+          type:
+          - string
+          - 'null'
+          description: null on a registration; the copy stores it as ''.
+        suspended_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        reinstated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+    ConsumedCarrierSuspendedData:
+      type: object
+      required:
+      - scac
+      - version
+      properties:
+        scac:
+          type: string
+        reason:
+          type: string
+        suspended_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+    ConsumedCarrierReinstatedData:
+      type: object
+      required:
+      - scac
+      - version
+      properties:
+        scac:
+          type: string
+        reinstated_at:
+          type: string
+          format: date-time
         version:
           type: integer
           minimum: 1

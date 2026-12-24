@@ -60,7 +60,7 @@ Source: `internal/domain/outboundload/load.go`, `internal/domain/shippingpackage
 | **Outcome** | What a consumer did with an event: applied, duplicate, ignored. | `usecases.Outcome` |
 | **Analytics twin** | The copy of every published event on the analytics topic. | `warehouse.outbound-shipping.analytics` |
 | **Idempotency key** | The REST header that makes a POST safely repeatable. | `Idempotency-Key`, table `idempotency_keys` |
-| **Local copy** | A neighbour's data kept from its events instead of queried live. | `cpt_schedules`, `zones`, `locations`, `dock_appointments`, `door_work_completions` |
+| **Local copy** | A neighbour's data kept from its events instead of queried live. | `cpt_schedules`, `zones`, `locations`, `dock_appointments`, `door_work_completions`, `trailer_departures` |
 | **Dead letter** | A consumed message that could not be applied, parked on `<topic>.dlq`. | `internal/adapters/inbound/kafka/deadletter.go` |
 
 ## State vocabularies

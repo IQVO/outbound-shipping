@@ -4,8 +4,6 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
-  schedule:
-    - cron: "0 6 * * 1"   # weekly, Monday 6am UTC, for the mutation job only
   workflow_dispatch: {}
 
 permissions:
@@ -29,7 +27,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false          # golangci-lint-action manages its own cache
@@ -50,6 +48,7 @@ jobs:
       - run: python3 scripts/harness/test_hook.py
       - run: python3 scripts/harness/test_repo_lint.py
       - run: python3 scripts/harness/test_red_issue.py
+      - run: python3 scripts/harness/test_pinned_consumers.py
 
 
   # Producer contract pins (contracts/pinned.json): fails when a pinned copy differs from the
@@ -68,24 +67,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/harness/pinned_contract_gate.py
 
+  # ============================================================
+  # CLASSIFICATION: LINTERS & STATIC ANALYSIS (code complexity)
+  # ============================================================
   # Complexity gate as its own named check: cyclomatic (gocyclo, cyclop),
   # cognitive (gocognit), nesting (nestif) and function size (funlen).
   # Thresholds live in .golangci.yml; --enable-only runs just these five
   # so violations surface under their own check name. The report step is
   # informational (step summary, functions over 10 vs the gate of 15).
-  # ============================================================
-  # CLASSIFICATION: LINTERS & STATIC ANALYSIS (code complexity)
-  # ============================================================
   complexity:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false          # golangci-lint-action manages its own cache
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.14.0
           args: --timeout=5m --enable-only gocyclo,gocognit,cyclop,funlen,nestif
@@ -97,35 +96,35 @@ jobs:
           echo "### gocyclo — functions over 10 (informational; the gate is 15)" >> "$GITHUB_STEP_SUMMARY"
           go list -f '{{.Dir}}' ./... | grep -v '/web/' | xargs -r gocyclo -over 10 | awk '!seen[$0]++' | grep -v '/web/' | tee -a "$GITHUB_STEP_SUMMARY" || true
 
+  # ============================================================
+  # CLASSIFICATION: LINTERS & STATIC ANALYSIS (file length)
+  # ============================================================
   # File-length budget: at most 300 lines of code per production Go file
   # (revive file-length-limit; comments and blank lines are not counted;
   # settings in .golangci.yml). Pull requests into develop: BLOCKING for every
   # Go file the PR adds or touches, so an oversized legacy file is split the
   # next time it changes. Release PRs (develop -> main), push and schedule: an
   # informational report of the whole backlog, so releases are never blocked.
-  # ============================================================
-  # CLASSIFICATION: LINTERS & STATIC ANALYSIS (file length)
-  # ============================================================
   file-length:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false          # golangci-lint-action manages its own cache
       - name: file length of the Go files this PR adds or touches (blocking)
         if: github.event_name == 'pull_request' && github.base_ref == 'develop'
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.14.0
           args: --timeout=5m --enable-only revive --new-from-merge-base=origin/develop --whole-files
       - name: file length backlog (informational)
         if: github.event_name != 'pull_request' || github.base_ref != 'develop'
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.14.0
           args: --timeout=5m --enable-only revive --issues-exit-code=0
@@ -138,7 +137,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
@@ -168,7 +167,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Run BDD (godog/Gherkin) acceptance tests
@@ -184,110 +183,41 @@ jobs:
     # Postgres (and Kafka) via testcontainers on the runner's Docker daemon.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Integration tests (testcontainers; each test boots its own Postgres/Kafka)
         run: go test -tags=integration ./... -race -count=1
 
+  # ============================================================
+  # CLASSIFICATION: TEST QUALITY (MUTATION TESTING, fast subset)
+  # ============================================================
   # Fast, BLOCKING mutation subset: runs on every push/PR so a drop in test
   # quality (tests that execute but stop asserting) is caught immediately.
   # The subset loops over EVERY domain package (OutboundLoad, ShippingPackage,
   # BillOfLading, shared), one at a time, keeping this job in sync with the
   # Makefile's `mutation` target. Thresholds/workers/timeout come from
-  # .gremlins.yaml, so this job, the scheduled `mutation` job below and
+  # .gremlins.yaml, so this job, the scheduled `mutation` job (scheduled.yml) and
   # `make mutation` all agree. The exhaustive run stays in the `mutation` job.
-  # ============================================================
-  # CLASSIFICATION: TEST QUALITY (MUTATION TESTING, fast subset)
-  # ============================================================
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+      # Every domain package (all class-A aggregates: outboundload, shippingpackage,
+      # billoflading; plus shared and loadreview), one at a time. Keep the list equal
+      # to MUTATION_FAST_PKGS in the Makefile (MUTATION.md).
       - name: Mutation testing (fast subset — every domain package)
         run: |
-          for pkg in shared outboundload shippingpackage billoflading; do
+          for pkg in shared outboundload shippingpackage billoflading loadreview; do
             echo "gremlins: ./internal/domain/$pkg"
             gremlins unleash "./internal/domain/$pkg" || exit 1
           done
-
-  mutation:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    timeout-minutes: 90
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version-file: go.mod
-      - name: Install gremlins
-        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-      - name: Mutation testing (domain layer)
-        run: gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30
-      - name: Open or refresh the harness:red issue on a scheduled failure
-        if: failure() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/harness/red_issue.py mutation "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-      - name: Close the harness:red issue when the scheduled run recovers
-        if: success() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/harness/red_issue.py mutation --close
-
-  # ============================================================
-  # CLASSIFICATION: CONTINUOUS DRIFT (advisory, weekly — never blocks a PR)
-  # ============================================================
-  drift:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: "20"
-      - name: Dead code (go tool deadcode, -test so test-only helpers don't false-positive)
-        run: |
-          go install golang.org/x/tools/cmd/deadcode@v0.35.0
-          echo "### deadcode" >> "$GITHUB_STEP_SUMMARY"
-          deadcode -test ./... | tee -a "$GITHUB_STEP_SUMMARY" || true
-      - name: Unused/stale go.mod entries (go mod tidy -diff)
-        run: |
-          echo "### go mod tidy -diff" >> "$GITHUB_STEP_SUMMARY"
-          go mod tidy -diff | tee -a "$GITHUB_STEP_SUMMARY" || true
-      - name: Coverage quality — high-coverage functions with a surviving mutant
-        run: |
-          go test ./internal/domain/... -coverprofile=/tmp/cov.out -covermode=atomic
-          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-          gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30 > /tmp/gremlins.log 2>&1 || true
-          echo "### coverage-quality" >> "$GITHUB_STEP_SUMMARY"
-          python3 scripts/coverage-quality.py /tmp/cov.out /tmp/gremlins.log | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Open or refresh the harness:red issue on a scheduled failure
-        if: failure() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/harness/red_issue.py drift "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-      - name: Close the harness:red issue when the scheduled run recovers
-        if: success() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/harness/red_issue.py drift --close
 
   # ============================================================
   # CLASSIFICATION: LINTERS & STATIC ANALYSIS (API contracts)
@@ -297,31 +227,35 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
       - name: Install Spectral
-        run: npm install -g @stoplight/spectral-cli
+        # `npm ci` against a committed, reviewed lockfile (apis/tooling/) instead of an
+        # unpinned global `npm install -g`.
+        run: |
+          npm ci --prefix apis/tooling
+          echo "$PWD/apis/tooling/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Lint OpenAPI spec
         run: spectral lint apis/openapi.yaml --ruleset .spectral.yaml --fail-severity=warn
       - name: Lint AsyncAPI spec
         run: spectral lint apis/asyncapi.yaml --ruleset .spectral.asyncapi.yaml --fail-severity=warn
 
-  # Supply-chain sensor: known CVEs in the dependency graph and in the Go
-  # stdlib version this module builds against.
   # ============================================================
   # CLASSIFICATION: SECURITY SCANNER (dependency / stdlib CVEs)
   # ============================================================
+  # Supply-chain sensor: known CVEs in the dependency graph and in the Go
+  # stdlib version this module builds against.
   vuln:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - name: govulncheck
         run: govulncheck ./...
 
@@ -333,7 +267,7 @@ jobs:
         working-directory: docs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
           cache: npm
@@ -366,7 +300,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
           version: v3.16.4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -410,11 +344,140 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Architecture fitness tests
         run: go test ./internal/architecture/... -v
+
+  # ============================================================
+  # CLASSIFICATION: CONTRACT TESTING (producer breaking-change gate)
+  # ============================================================
+  # A PR that edits this repo's API specs must not break the consumers that pin
+  # them (contracts/pinned.json in the consumer repos). REST: oasdiff v1.38.0, the
+  # sha256-pinned release tarball, `breaking --fail-on ERR` (without --fail-on
+  # oasdiff prints breaking changes and still exits 0: the gate would be vacuous).
+  # One fleet rule for REST and events: an enum value ADDED to a response property
+  # is a warning, not a failure (--severity-levels, written by the job itself).
+  # Events: scripts/harness/asyncapi_breaking.py (oasdiff cannot read AsyncAPI).
+  # Skips itself when the PR touches no apis/openapi*.yaml or apis/asyncapi.yaml.
+  # Kit: docs/spec-breaking-kit.md. The two ACTIONS_* placeholder tokens are substituted by
+  # the rollout with the `uses:` values this repo already pins elsewhere in this file.
+  spec-breaking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    env:
+      # Through env, never interpolated into a run: script.
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0    # the PR base sha must be in the history to diff against
+      - name: Did this PR touch an API spec?
+        id: apis
+        run: |
+          set -euo pipefail
+          git diff --name-only "$BASE_SHA" HEAD -- 'apis/openapi*.yaml' > "$RUNNER_TEMP/openapi-changed.txt"
+          if [ -s "$RUNNER_TEMP/openapi-changed.txt" ]; then echo "openapi=true" >> "$GITHUB_OUTPUT"; else echo "openapi=false" >> "$GITHUB_OUTPUT"; fi
+          if git diff --name-only "$BASE_SHA" HEAD -- apis/asyncapi.yaml | grep -q .; then echo "asyncapi=true" >> "$GITHUB_OUTPUT"; else echo "asyncapi=false" >> "$GITHUB_OUTPUT"; fi
+          if [ ! -s "$RUNNER_TEMP/openapi-changed.txt" ] && ! git diff --name-only "$BASE_SHA" HEAD -- apis/asyncapi.yaml | grep -q .; then
+            echo "No apis/openapi*.yaml or apis/asyncapi.yaml change: nothing for the breaking gate to diff"
+          fi
+      # Best effort and never failing: the consumers named in the failure text come
+      # from the fleet's own registries (contracts/pinned.json at each repo's develop).
+      - name: Name the consumers that pin this repo's specs
+        id: consumers
+        if: steps.apis.outputs.openapi == 'true' || steps.apis.outputs.asyncapi == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER: ${{ github.repository }}
+        run: |
+          python3 scripts/harness/pinned_consumers.py
+      - name: Install oasdiff v1.38.0 (sha256-pinned release tarball)
+        if: steps.apis.outputs.openapi == 'true'
+        env:
+          # Official checksums.txt of https://github.com/oasdiff/oasdiff/releases/tag/v1.38.0
+          OASDIFF_SHA256: 613037fd6a1d3362a1b742d6d86c338c0eb5ab3511f4942ce3948e78720ea2da
+        run: |
+          set -euo pipefail
+          tarball="$RUNNER_TEMP/oasdiff_1.38.0_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$tarball" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v1.38.0/oasdiff_1.38.0_linux_amd64.tar.gz"
+          echo "$OASDIFF_SHA256  $tarball" | sha256sum --check --strict -
+          mkdir -p "$RUNNER_TEMP/oasdiff-bin"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/oasdiff-bin" oasdiff
+          echo "$RUNNER_TEMP/oasdiff-bin" >> "$GITHUB_PATH"
+      - name: oasdiff breaking - apis/openapi*.yaml, PR base vs head
+        if: steps.apis.outputs.openapi == 'true'
+        env:
+          CONSUMERS: ${{ steps.consumers.outputs.rest }}
+        run: |
+          set -euo pipefail
+          # Fleet decision (docs/spec-breaking-kit.md, "REST: a response enum value added is a
+          # warning"): the same rule as the event gate. The override is written here, never read
+          # from the repo, so no file in a PR can weaken the gate; every other check keeps
+          # oasdiff's own level.
+          printf 'response-property-enum-value-added\twarn\n' > "$RUNNER_TEMP/oasdiff-severity-levels.txt"
+          status=0
+          while IFS= read -r spec; do
+            [ -n "$spec" ] || continue
+            if ! git cat-file -e "$BASE_SHA:$spec" 2>/dev/null; then
+              echo "$spec is new in this PR: nothing to compare"
+              continue
+            fi
+            if [ ! -f "$spec" ]; then
+              echo "::error::$spec was deleted: every consumer pinning it breaks. Keep it, or migrate the consumers first."
+              status=1
+              continue
+            fi
+            git show "$BASE_SHA:$spec" > "$RUNNER_TEMP/base-openapi.yaml"
+            # --fail-on ERR is load-bearing: oasdiff v1.38.0 exits 0 on breaking changes without it.
+            rc=0
+            oasdiff breaking --fail-on ERR --severity-levels "$RUNNER_TEMP/oasdiff-severity-levels.txt" "$RUNNER_TEMP/base-openapi.yaml" "$spec" > "$RUNNER_TEMP/oasdiff-breaking.txt" 2>&1 || rc=$?
+            cat "$RUNNER_TEMP/oasdiff-breaking.txt"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::Breaking REST change in $spec vs $BASE_REF. Pinning consumers: ${CONSUMERS:-see contracts/pinned.json@develop in the consumer repos}. Make the change additive, or refresh the consumers' pins first."
+              status=1
+            fi
+            # Advisory only: an `if` condition never fails the step, whatever grep returns.
+            if grep -qF '[response-property-enum-value-added]' "$RUNNER_TEMP/oasdiff-breaking.txt"; then
+              echo "::warning::$spec adds enum value(s) to a response property: a warning, not a failure (docs/spec-breaking-kit.md). REST clients must tolerate unknown enum values."
+            fi
+          done < "$RUNNER_TEMP/openapi-changed.txt"
+          exit "$status"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: steps.apis.outputs.asyncapi == 'true'
+        with:
+          python-version: "3.13"
+      - name: Install PyYAML (hash-pinned)
+        if: steps.apis.outputs.asyncapi == 'true'
+        run: python3 -m pip install --require-hashes -r .github/requirements/asyncapi-breaking.txt
+      - name: The gate's own tests
+        if: steps.apis.outputs.asyncapi == 'true'
+        run: |
+          python3 scripts/harness/asyncapi_breaking.py --self-check
+          python3 scripts/harness/test_asyncapi_breaking.py
+      - name: Breaking gate - apis/asyncapi.yaml, PR base vs head
+        if: steps.apis.outputs.asyncapi == 'true'
+        env:
+          CONSUMERS: ${{ steps.consumers.outputs.events }}
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "$BASE_SHA:apis/asyncapi.yaml" 2>/dev/null; then
+            echo "apis/asyncapi.yaml is new in this PR: nothing to compare"
+            exit 0
+          fi
+          if [ ! -f apis/asyncapi.yaml ]; then
+            echo "::error::apis/asyncapi.yaml was deleted: every consumer pinning it breaks. Keep it, or migrate the consumers first."
+            exit 1
+          fi
+          git show "$BASE_SHA:apis/asyncapi.yaml" > "$RUNNER_TEMP/base-asyncapi.yaml"
+          python3 scripts/harness/asyncapi_breaking.py "$RUNNER_TEMP/base-asyncapi.yaml" apis/asyncapi.yaml
 
   trivy-scan:
     runs-on: ubuntu-latest
@@ -435,6 +498,7 @@ jobs:
           load: true
           tags: "outbound-shipping:scan"
           cache-from: type=gha
+          no-cache-filters: runtime
           cache-to: type=gha,mode=max
       - name: Trivy scan (SARIF, always uploaded)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -446,7 +510,7 @@ jobs:
           severity: 'CRITICAL,HIGH,MEDIUM'
           ignore-unfixed: true
       - name: Upload Trivy SARIF to Security tab
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
@@ -462,13 +526,59 @@ jobs:
 
 
   # ============================================================
+  # CLASSIFICATION: MERGE GATE (aggregate verdict)
+  # ============================================================
+  # One verdict over every job that guards a merge or a publish. The publish jobs depend on this
+  # job alone, so a new sensor is added to `needs` here once and the publish gate follows.
+  # A job that did not run by design (helm-lint, spec-breaking and trivy-scan are PR-only)
+  # counts as passed; a failed or cancelled one fails the gate with a line naming it. `if:
+  # always()` is what makes the gate report instead of being skipped when a sensor is red.
+  # The scheduled jobs (scheduled.yml) are not part of it: they report through `harness:red`.
+  ci-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs:
+      - lint
+      - guide-lint
+      - pinned-contracts
+      - complexity
+      - file-length
+      - test
+      - bdd
+      - integration
+      - mutation-fast
+      - api-lint
+      - vuln
+      - docs-api-drift
+      - chart-tests
+      - arch-test
+      - spec-breaking
+      - trivy-scan
+      - prop-fuzz
+    steps:
+      - name: Every needed job passed or was skipped by design
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          bad=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"' <<<"$NEEDS")
+          if [ -n "$bad" ]; then
+            while IFS= read -r line; do
+              echo "::error::${line%%=*} finished ${line#*=}: open that job's log; this gate only aggregates."
+            done <<<"$bad"
+            exit 1
+          fi
+          echo "All needed jobs passed or were skipped by design."
+
+  # ============================================================
   # CLASSIFICATION: PUBLISH (Docker image) -- push-to-main only
   # ============================================================
   docker-publish:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: [lint, complexity, test, bdd, integration, mutation-fast, vuln, api-lint, arch-test]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ci-gate]
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: write
@@ -495,15 +605,16 @@ jobs:
             ghcr.io/iqvo/outbound-shipping:latest
             ghcr.io/iqvo/outbound-shipping:${{ env.SHORT_SHA }}
           cache-from: type=gha
+          no-cache-filters: runtime
           cache-to: type=gha,mode=max
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign the published image (keyless, GitHub OIDC identity)
         run: |
           cosign sign --yes \
             ghcr.io/iqvo/outbound-shipping@${{ steps.build.outputs.digest }}
       - name: Generate SBOM (SPDX) for the published image
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ghcr.io/iqvo/outbound-shipping@${{ steps.build.outputs.digest }}
           format: spdx-json
@@ -521,19 +632,19 @@ jobs:
           path: sbom.spdx.json
           retention-days: 90
 
+  # ============================================================
+  # CLASSIFICATION: PUBLISH (GitHub release + Helm chart) -- push-to-main only
+  # ============================================================
   # Cuts a GitHub Release (+ matching git tag + versioned Docker tag) on every
   # merge to main. Runs only after docker-publish actually succeeded, so a
   # release always points at an image that is genuinely live on GHCR.
   # Versioning: simple auto-increment patch (vX.Y.Z -> vX.Y.(Z+1)), starting
   # at v0.1.0 if no tag exists yet. No commit-message parsing.
-  # ============================================================
-  # CLASSIFICATION: PUBLISH (GitHub release + Helm chart) -- push-to-main only
-  # ============================================================
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [docker-publish]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.docker-publish.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: write
       packages: write
@@ -589,7 +700,7 @@ jobs:
           git tag ${{ steps.version.outputs.version }}
           git push origin ${{ steps.version.outputs.version }}
       - name: Create GitHub release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ steps.version.outputs.version }}
           generate_release_notes: true
@@ -600,3 +711,30 @@ jobs:
 
             Helm chart: `oci://ghcr.io/iqvo/outbound-shipping:${{ steps.version.outputs.version }}`
             (also attached below as a `.tgz`)
+
+  # ============================================================
+  # CLASSIFICATION: PROPERTY-BASED + FUZZ TESTING (fleet rule property-and-fuzz-testing)
+  # ============================================================
+  # Property tests (pgregory.net/rapid) at 1000 checks and every Fuzz* target for 10s. Both also run, at
+  # their defaults, inside `make test`; this job turns the volume up. No Docker: tests behind the
+  # `integration` tag are not in scope. A crashing fuzz input is under testdata/fuzz/<Target>/: commit it
+  # as a regression seed in the PR that fixes the bug. The nightly run is fuzz-nightly.yml.
+  prop-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Property tests (make prop)
+        run: make prop
+      - name: Fuzz smoke (make fuzz-smoke)
+        run: make fuzz-smoke
+      - name: Upload crashing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore

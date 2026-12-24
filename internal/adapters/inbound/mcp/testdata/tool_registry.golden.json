@@ -1,0 +1,749 @@
+[
+  {
+    "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Pre-departure consistency audit of one outbound load, from the local copies only. Before ship-confirm no bill of lading exists, so it checks what the bill will be built from: the recorded package count against the packages scanned LOADED, packages still EXPECTED or STAGED, short-ships against SHORT_SHIPPED packages, the attached trailer, the carrier and SCAC of the load's appointment copy and packages without a manifested weight. After ship-confirm it compares the issued bill of lading with the facts: package count, total weight, trailer and carrier. Returns a verdict (consistent, review, inconsistent or not_applicable for a cancelled load) and findings, each with a stable code, a severity (error or warning), the two sides compared and evidence ids (load, package, bill_of_lading, appointment, trailer; package ids capped at 25 with more_evidence counting the rest), plus the codes checked and the checks the model cannot support (seal_reference, hazmat_flag, and before departure the bill comparison). Recommends only: it changes nothing. Fails with load-not-found for an unknown id and invalid-load-id for a blank one.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "load_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "load_id"
+      ],
+      "type": "object"
+    },
+    "name": "audit_load",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "findings": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "actual": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "evidence": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "expected": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "more_evidence": {
+                "type": "integer"
+              },
+              "severity": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "severity",
+              "message",
+              "expected",
+              "actual",
+              "evidence"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "load_id": {
+          "type": "string"
+        },
+        "not_checked": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "load_id",
+        "state",
+        "phase",
+        "verdict",
+        "findings",
+        "checked",
+        "not_checked"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "One bill of lading by its number, as GET /bills-of-lading/{bolNumber} returns it: the load, site, carrier and SCAC, trailer, seal number, package count, total weight, issue instant and, when voided, the void instant and reason, with the document state (ISSUED or VOIDED). Read-only; fails with bol-not-found for an unknown number and invalid-bol-number for a blank one.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bol_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bol_number"
+      ],
+      "type": "object"
+    },
+    "name": "get_bill_of_lading",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bol_number": {
+          "type": "string"
+        },
+        "carrier": {
+          "type": "string"
+        },
+        "carrier_scac": {
+          "type": "string"
+        },
+        "issued_at": {
+          "type": "string"
+        },
+        "load_id": {
+          "type": "string"
+        },
+        "package_count": {
+          "type": "integer"
+        },
+        "seal_number": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "total_weight_g": {
+          "type": "number"
+        },
+        "trailer_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "void_reason": {
+          "type": "string"
+        },
+        "voided_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bol_number",
+        "load_id",
+        "site_id",
+        "carrier",
+        "trailer_id",
+        "seal_number",
+        "package_count",
+        "total_weight_g",
+        "issued_at",
+        "state",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The ordered checklist of what one outbound load still lacks to be closed out: door assigned, trailer docked, loading started, every package accounted for, load closed, carrier known, ship confirmed, departure recorded and bill of lading issued. Each item is met with the fact that satisfies it (kind, id, detail) or unmet with what is missing; status is open, complete or not_applicable (cancelled), unmet counts the open items and next names the first. Signed bills of lading and proof of delivery are not modelled and are listed in not_modelled. Read-only; fails with load-not-found for an unknown id and invalid-load-id for a blank one.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "load_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "load_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_closure_checklist",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "fact": {
+                "additionalProperties": false,
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "detail"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "met": {
+                "type": "boolean"
+              },
+              "missing": {
+                "type": "string"
+              },
+              "order": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "order",
+              "code",
+              "description",
+              "met"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "load_id": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "not_modelled": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "unmet": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "load_id",
+        "state",
+        "status",
+        "unmet",
+        "items",
+        "not_modelled"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "One outbound load by id, as GET /loads/{loadId} returns it: its cutoff key (site, cpt, operating date, ship method), cutoff instant, state (PLANNED, LOADING, CLOSED, SHIP_CONFIRMED or CANCELLED), door, trailer, appointment, short-ships and loaded package count. A load in SHIP_CONFIRMED has shipped. Read-only; fails with load-not-found for an unknown id and invalid-load-id for a blank one.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "load_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "load_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_load",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "appointment_id": {
+          "type": "string"
+        },
+        "cpt_id": {
+          "type": "string"
+        },
+        "cutoff": {
+          "type": "string"
+        },
+        "door_code": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "operating_date": {
+          "type": "string"
+        },
+        "package_count": {
+          "type": "integer"
+        },
+        "ship_method": {
+          "type": "string"
+        },
+        "short_ships": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "package_id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "package_id",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "site_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "trailer_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "site_id",
+        "cpt_id",
+        "operating_date",
+        "ship_method",
+        "cutoff",
+        "state",
+        "short_ships",
+        "package_count",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "One page of outbound loads, newest first, as GET /loads returns it: optionally narrowed by site_id, state and operating_date (YYYY-MM-DD), with a limit (default 50, max 200) and the next_cursor of the previous page. next_cursor is absent on the last page. Read-only; fails with invalid-parameter for an unknown state or a malformed date and invalid-limit for a limit outside 1 to 200.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "operating_date": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_loads",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "appointment_id": {
+                "type": "string"
+              },
+              "cpt_id": {
+                "type": "string"
+              },
+              "cutoff": {
+                "type": "string"
+              },
+              "door_code": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "operating_date": {
+                "type": "string"
+              },
+              "package_count": {
+                "type": "integer"
+              },
+              "ship_method": {
+                "type": "string"
+              },
+              "short_ships": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "package_id": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "package_id",
+                    "reason"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "site_id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "trailer_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "site_id",
+              "cpt_id",
+              "operating_date",
+              "ship_method",
+              "cutoff",
+              "state",
+              "short_ships",
+              "package_count",
+              "version"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The open outbound loads whose cutoff falls within the horizon (default 4 hours), ordered by cutoff: per load the site, cpt, operating date, ship method, cutoff instant, minutes left, and the staged, loaded and missed package counts of the projector-fed board. Optionally narrowed to one site. Read-only; fails with invalid-limit for a limit above 200.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "horizon_hours": {
+          "type": "integer"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "site_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "loads_at_risk",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "cpt_id": {
+                "type": "string"
+              },
+              "cutoff": {
+                "type": "string"
+              },
+              "load_id": {
+                "type": "string"
+              },
+              "loaded_count": {
+                "type": "integer"
+              },
+              "minutes_left": {
+                "type": "number"
+              },
+              "operating_date": {
+                "type": "string"
+              },
+              "packages_missed": {
+                "type": "integer"
+              },
+              "ship_method": {
+                "type": "string"
+              },
+              "site_id": {
+                "type": "string"
+              },
+              "staged_count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "load_id",
+              "site_id",
+              "cpt_id",
+              "operating_date",
+              "ship_method",
+              "cutoff",
+              "minutes_left",
+              "staged_count",
+              "loaded_count",
+              "packages_missed"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The packages of a site that raised PackageMissedLoad (a cutoff sweep or a departure while the load was still LOADING), newest first: package id, load id, source_order_id when the manifest carried one, and the package's state. Read-only; fails with invalid-site-id for a blank site and invalid-limit for a limit above 200.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "site_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "site_id"
+      ],
+      "type": "object"
+    },
+    "name": "missed_loads",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "load_id": {
+                "type": "string"
+              },
+              "package_id": {
+                "type": "string"
+              },
+              "site_id": {
+                "type": "string"
+              },
+              "source_order_id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "package_id",
+              "load_id",
+              "site_id",
+              "state"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "type": "object"
+    }
+  }
+]

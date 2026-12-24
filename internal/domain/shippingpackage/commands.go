@@ -180,9 +180,12 @@ func (p *ShippingPackage) MarkShortShipped(reason string, at time.Time) error {
 // the cutoff sweep (SweepMissedLoad) and a departure while the load is still
 // LOADING (FlagDepartureWithoutClose) both call it. It changes no state and
 // raises the event AT MOST ONCE per package: a re-run sweep finds
-// missedFlagged set and raises nothing.
+// missedFlagged set and raises nothing. Only a package still waiting for its
+// load (EXPECTED, STAGED) can miss it: a LOADED or SHIPPED package made it, and
+// a SHORT_SHIPPED one was taken off the load by a supervisor with a reason, so
+// it is accounted for (the sweep never lists it either) and is refused too.
 func (p *ShippingPackage) FlagMissedLoad(cutoff, at time.Time) error {
-	if p.state == StateLoaded || p.state == StateShipped {
+	if p.state == StateLoaded || p.state == StateShipped || p.state == StateShortShipped {
 		return ErrInvalidTransition
 	}
 	if p.loadID == "" {

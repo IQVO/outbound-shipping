@@ -43,7 +43,7 @@ internal/
   testing/               pgtest, kafkatest (testcontainers helpers)
 migrations/              embedded SQL (one migration pair)
 apis/                    openapi.yaml, asyncapi.yaml
-contracts/               pinned yard-management AsyncAPI
+contracts/               pinned yard-management and dock-scheduling AsyncAPI
 features/                godog scenarios and runner
 ```
 
@@ -57,8 +57,7 @@ Every use case runs in **one unit of work** (`ports.UnitOfWork`): aggregate writ
 |---|---|---|---|
 | `cmd/api` | REST API (13 routes, `/healthz`, `/readyz`), six Kafka consumers (fulfillment, dock, yard, cpt, layout, analytics), the outbox relay | `ADDR`, default `:8080` | Runs migrations at boot. No in-memory mode. `ENTRYPOINT ["./api"]` in the image. |
 | `cmd/mcp` | Read-only MCP server over Streamable HTTP at `/` and `/mcp`, plus `GET /healthz` | `MCP_ADDR`, default `:8090` | Reads Postgres only; builds no event sink, no unit of work, no outbox repository, and never dials Kafka. Runs the same migrations at boot. Not exposed by the Dockerfile. |
-
-No `cmd/a2a`: there is no A2A surface.
+| `cmd/a2a` | Read-only A2A agent (JSON-RPC 2.0 over HTTP at `/` and `/a2a`, Agent Card at `/.well-known/agent-card.json`, `GET /healthz`) with two skills, `shipment_status` (L2, optional `include=audit|checklist`) and `cutoff_risk` (L1) ([ADR 0013](/docs/adr/0013-agent-surfaces), [ADR 0014](/docs/adr/0014-load-audit-and-closure-checklist)) | `A2A_ADDR`, default `:8093` | Reads Postgres only through the same `Queries` use cases as REST and MCP; no write use case, no outbox, never dials Kafka, calls no sibling. Runs the same migrations at boot. |
 
 ## Container diagram
 
@@ -112,7 +111,7 @@ One PostgreSQL database (`DATABASE_URL`), shared by both binaries; migrations ar
 | Group | Tables | Written by |
 |---|---|---|
 | Aggregates | `outbound_loads`, `shipping_packages`, `bills_of_lading` | REST commands and consumer policies (optimistic lock on `version`) |
-| Local copies of neighbours | `cpt_schedules`, `zones`, `locations`, `dock_appointments`, `door_work_completions` | the cpt, layout, dock and yard consumers |
+| Local copies of neighbours | `cpt_schedules`, `zones`, `locations`, `dock_appointments`, `door_work_completions`, `trailer_departures` | the cpt, layout, dock and yard consumers |
 | Reliability | `outbox_events` (transactional outbox), `processed_events` (inbox), `idempotency_keys` (REST `Idempotency-Key` answers) | use cases, the relay, the HTTP middleware |
 | Read model | `load_board` (the LoadBoardView) | the analytics consumer (`ProjectBoard`) |
 

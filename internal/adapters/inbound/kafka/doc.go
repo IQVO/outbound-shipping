@@ -3,7 +3,8 @@
 // PackageDiverted), the cpt consumer (process-path-management's
 // CPTScheduleChanged), the layout consumer (facility-layout's ZoneRegistered
 // and LocationSlotRegistered), the dock consumer (dock-scheduling's
-// DockAppointmentBooked) and the yard consumer (yard-management's
+// DockAppointmentBooked, DockAppointmentRescheduled, DockAppointmentCancelled)
+// and the yard consumer (yard-management's
 // TrailerDocked, DoorWorkCompleted and TrailerDeparted, validated
 // against the producer's merged AsyncAPI pinned in contracts/). The analytics
 // consumer is this service's own projector over the analytics topic. Every

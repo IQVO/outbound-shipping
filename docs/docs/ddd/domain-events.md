@@ -19,11 +19,12 @@ Every published event is also written to the analytics twin under the same Cloud
 | --- | --- | --- | --- | --- |
 | `LoadPlanned` | `com.warehouse.wms.outbound-shipping.outboundload.LoadPlanned` | `OutboundLoad.Plan` | the first manifested package of a cutoff key | analytics only |
 | `LoadDoorAssigned` | `...outboundload.LoadDoorAssigned` | `OutboundLoad.AssignDoor` | an outbound appointment names the load's cpt | analytics only |
+| `LoadDoorUnassigned` | `...outboundload.LoadDoorUnassigned` | `OutboundLoad.UnassignDoor` | a PLANNED load's appointment is cancelled or rescheduled out of its run (ADR 0016) | analytics only |
 | `LoadingStarted` | `...outboundload.LoadingStarted` | `OutboundLoad.StartLoading` | a trailer docked at the load's door | yard-management (intended) |
 | `LoadClosed` | `...outboundload.LoadClosed` | `OutboundLoad.CloseLoad` | the supervisor closes the load | yard-management (intended) |
 | `LoadReopened` | `...outboundload.LoadReopened` | `OutboundLoad.ReopenLoad` | the supervisor reopens a closed load | yard-management (intended) |
 | `LoadCancelled` | `...outboundload.LoadCancelled` | `OutboundLoad.CancelLoad` | the supervisor cancels a planned load | analytics only |
-| `ShipmentConfirmed` | `...outboundload.ShipmentConfirmed` | `OutboundLoad.ConfirmShipment` | `TrailerDeparted` for a `CLOSED` load | order-management; network-fulfillment (intended) |
+| `ShipmentConfirmed` | `...outboundload.ShipmentConfirmed` | `OutboundLoad.ConfirmShipment` | `TrailerDeparted` for a `CLOSED` load | order-management; network-fulfillment (consumer built on its `develop`, not yet running) |
 | `PackageStaged` | `...shippingpackage.PackageStaged` | `ShippingPackage.Stage` | a staging scan | analytics only |
 | `PackageLoaded` | `...shippingpackage.PackageLoaded` | `ShippingPackage.Load` | a loading scan | analytics only |
 | `PackageUnloaded` | `...shippingpackage.PackageUnloaded` | `ShippingPackage.Unload` | an unload scan | analytics only |
@@ -31,7 +32,7 @@ Every published event is also written to the analytics twin under the same Cloud
 | `BillOfLadingIssued` | `...billoflading.BillOfLadingIssued` | `BillOfLading.Issue` | the ship confirmation | analytics only |
 | `BillOfLadingVoided` | `...billoflading.BillOfLadingVoided` | `BillOfLading.Void` | the supervisor voids the document | analytics only |
 
-"Intended" means [ADR 0005](/docs/adr/0005-cloudevents-envelope-and-type-catalogue) names the consumer but the consumer has no handler on its `develop` (see [Integration](/docs/ecosystem/integration)).
+"Intended" means [ADR 0005](/docs/adr/0005-cloudevents-envelope-and-type-catalogue) names the consumer but the consumer has no handler on its `develop`; only yard-management is in that state. network-fulfillment's handler exists on its `develop` but the running pod predates it (see [Integration](/docs/ecosystem/integration)).
 
 State changes that raise **no** event: assigning a package to a load, `AttachTrailer`, `MarkShipped`, `MarkShortShipped`. The facts reach the outside through `LoadClosed.short_shipped_count` and `ShipmentConfirmed`.
 
@@ -47,7 +48,7 @@ State changes that raise **no** event: assigning a package to a load, `AttachTra
 | `DockAppointmentBooked` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked` | dock-scheduling | DoorFromAppointment | assign the door (`BookAppointment`) |
 | `TrailerDocked` | `com.warehouse.wms.yard-management.trailer.TrailerDocked` | yard-management | StartOnDock | attach the trailer, start loading (`DockTrailer`) |
 | `DoorWorkCompleted` | `com.warehouse.wms.yard-management.trailer.DoorWorkCompleted` | yard-management | record only | copy the completion (`RecordDoorWork`) |
-| `TrailerDeparted` | `com.warehouse.wms.yard-management.trailer.TrailerDeparted` | yard-management | ConfirmOnDeparture, FlagDepartureWithoutClose | confirm or flag (`OnDeparture`) |
+| `TrailerDeparted` | `com.warehouse.wms.yard-management.trailer.TrailerDeparted` | yard-management | ConfirmOnDeparture, FlagDepartureWithoutClose | remember, then confirm or flag (`OnDeparture`) |
 
 The own analytics consumer folds seven of the thirteen published types into `load_board` (`ProjectBoard`).
 
@@ -60,7 +61,8 @@ The own analytics consumer folds seven of the thirteen published types into `loa
 | outbound `DockAppointmentBooked` naming a cpt | assign the door | DoorFromAppointment |
 | `TrailerDocked` at the load's door | attach the trailer and start loading | StartOnDock |
 | `TrailerDeparted` on a `CLOSED` load | confirm, ship the packages, issue the bill of lading | ConfirmOnDeparture |
-| `TrailerDeparted` on a `LOADING` load | flag every package not loaded, never confirm | FlagDepartureWithoutClose |
+| `TrailerDeparted` on a `LOADING` load | flag every package not loaded, never confirm now; remember the departure | FlagDepartureWithoutClose |
+| the load closes with an unconsumed, sealed departure of its trailer remembered | confirm with the remembered seal and departure time ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)) | ConfirmOnDeparture (run by `CloseLoad`) |
 | the cutoff passes with packages not loaded | flag them once | SweepMissedLoad |
 
 ## Delivery and versioning

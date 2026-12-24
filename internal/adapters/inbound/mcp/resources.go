@@ -105,6 +105,8 @@ func mapError(err error) error {
 		return fmt.Errorf("load-not-found: %w", err)
 	case errors.Is(err, repository.ErrPackageNotFound):
 		return fmt.Errorf("package-not-found: %w", err)
+	case errors.Is(err, repository.ErrBolNotFound):
+		return fmt.Errorf("bol-not-found: %w", err)
 	case errors.Is(err, usecases.ErrInvalidListQuery):
 		return fmt.Errorf("%w: %w", errInvalidParameter, err)
 	default:
@@ -116,5 +118,7 @@ func mapError(err error) error {
 var (
 	errInvalidSiteID    = errors.New("invalid-site-id: site_id is required")
 	errInvalidLimit     = errors.New("invalid-limit: limit must be 1 to 200")
+	errInvalidLoadID    = errors.New("invalid-load-id: load_id is required")
+	errInvalidBolNumber = errors.New("invalid-bol-number: bol_number is required")
 	errInvalidParameter = errors.New("invalid-parameter")
 )

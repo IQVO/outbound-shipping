@@ -108,19 +108,6 @@ func NewCopies() *Copies {
 	}
 }
 
-// Appointments is the in-memory dock-appointment and door-work copy
-// (ports.AppointmentCopy + ports.DoorWorkCopy).
-type Appointments struct {
-	mu           sync.Mutex
-	appointments map[shared.AppointmentID]repository.Appointment
-	doorWork     []repository.DoorWorkCompletion
-}
-
-// NewAppointments constructs an empty Appointments bundle.
-func NewAppointments() *Appointments {
-	return &Appointments{appointments: map[shared.AppointmentID]repository.Appointment{}}
-}
-
 // Get implements ports.CptCopy.
 func (c *Copies) Get(_ context.Context, site shared.SiteID) (repository.CptSchedule, error) {
 	c.mu.Lock()
@@ -169,42 +156,6 @@ func (c *Copies) Place(_ context.Context, code string) (repository.Place, bool, 
 		p.Site = z.SiteCode
 	}
 	return p, true, nil
-}
-
-// Save implements ports.AppointmentCopy.
-func (c *Appointments) Save(_ context.Context, a repository.Appointment) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.appointments[a.AppointmentID] = a
-	return nil
-}
-
-// Get implements ports.AppointmentCopy.
-func (c *Appointments) Get(_ context.Context, id shared.AppointmentID) (repository.Appointment, bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	a, ok := c.appointments[id]
-	return a, ok, nil
-}
-
-// Record implements ports.DoorWorkCopy.
-func (c *Appointments) Record(_ context.Context, w repository.DoorWorkCompletion) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, existing := range c.doorWork {
-		if existing.TrailerID == w.TrailerID && existing.CompletedAt.Equal(w.CompletedAt) {
-			return nil
-		}
-	}
-	c.doorWork = append(c.doorWork, w)
-	return nil
-}
-
-// DoorWork returns the recorded completions (a test helper).
-func (c *Appointments) DoorWork() []repository.DoorWorkCompletion {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]repository.DoorWorkCompletion(nil), c.doorWork...)
 }
 
 // Snapshot implements Snapshotter (the copies roll back with the unit of
@@ -314,4 +265,24 @@ func (b *boardRows) upsert(id shared.LoadID, mut func(*repository.LoadBoardRow))
 	row := b.get(id)
 	mut(row)
 	b.put(row)
+}
+
+// Snapshot implements Snapshotter (bills of lading roll back with the unit
+// of work).
+func (r *BolRepo) Snapshot() func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rows := make(map[shared.BolNumber]*billoflading.BillOfLading, len(r.rows))
+	for n, b := range r.rows {
+		rows[n] = b
+	}
+	byLoad := make(map[shared.LoadID]shared.BolNumber, len(r.byLoad))
+	for l, n := range r.byLoad {
+		byLoad[l] = n
+	}
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.rows, r.byLoad = rows, byLoad
+	}
 }

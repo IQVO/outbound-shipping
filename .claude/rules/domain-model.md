@@ -15,7 +15,9 @@ paths:
 - **Staging** — Holding a manifested package at a Staging location near the
   door before loading.
 - **Ship-Confirm** — The fact that a closed load left the site on a trailer.
-  Follows the physical departure (`TrailerDeparted`), never precedes it.
+  Follows the physical departure (`TrailerDeparted`), never precedes it; a
+  departure that arrived before the close is remembered and confirms at the
+  close (ADR 0015).
 - **Short-Ship** — A package deliberately left off a load, with a reason.
 - **Missed Load** — A package that was not loaded by its cutoff.
 - **Bill of Lading** — The shipping document for one confirmed load.
@@ -58,6 +60,7 @@ One type per use case: commands `StagePackage`, `LoadPackage`,
 `UnloadPackage`, `CloseLoad`, `ReopenLoad`, `CancelLoad`, `VoidBillOfLading`,
 `SweepMissedLoads`; event-fed `ExpectPackage` (plans the load from the cutoff
 and assigns the package), `DivertPackage`, `BookAppointment` (door from the
-appointment), `DockTrailer`, `RecordDoorWork`, `OnDeparture` (confirm a
-CLOSED load, or flag every unloaded package when it is still LOADING),
+appointment), `DockTrailer`, `RecordDoorWork`, `OnDeparture` (remember the
+departure; confirm a CLOSED load, or flag every unloaded package when it is
+still LOADING; `CloseLoad` then confirms from the remembered departure),
 `ApplyCptSchedule`, `ApplyLayout`, `ProjectBoard`; reads in `Queries`.

@@ -200,3 +200,19 @@ func sortIDs(ids []shared.PackageID) {
 		}
 	}
 }
+
+// Snapshot implements Snapshotter (packages roll back with the unit of work).
+func (r *PackageRepo) Snapshot() func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rows := make(map[shared.PackageID]*pkgRow, len(r.rows))
+	for id, row := range r.rows {
+		c := *row
+		rows[id] = &c
+	}
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.rows = rows
+	}
+}

@@ -18,16 +18,30 @@ import (
 // operator's, DIVERTED only when the diversion policy got there first — in
 // which case the package is already SHORT_SHIPPED and only the load's record
 // gains the entry).
+//
+// A departure of the load's trailer that arrived BEFORE the close is
+// remembered in the departure copy (ADR 0015): the close then ship-confirms
+// the load in the same unit of work, with the remembered seal and departure
+// time, and consumes the fact. A failed confirm rolls the close back.
 type CloseLoad struct {
-	UoW   ports.UnitOfWork
-	Loads ports.LoadRepo
-	Pkgs  ports.PackageRepo
-	Sink  ports.EventSink
-	Clock ports.Clock
+	UoW        ports.UnitOfWork
+	Loads      ports.LoadRepo
+	Pkgs       ports.PackageRepo
+	Departures ports.DepartureCopy
+	Confirmer  *ShipConfirmer
+	Sink       ports.EventSink
+	Clock      ports.Clock
 }
 
 // Handle closes the load, recording shortShips.
 func (uc *CloseLoad) Handle(ctx context.Context, loadID shared.LoadID, shortShips []shared.ShortShip) (*outboundload.OutboundLoad, error) {
+	// Every entry needs a package and a reason (openapi ShortShip). Refuse a
+	// bad entry before any package is touched, whatever the package's state.
+	for _, s := range shortShips {
+		if err := s.Valid(); err != nil {
+			return nil, err
+		}
+	}
 	var load *outboundload.OutboundLoad
 	err := uc.UoW.Do(ctx, func(ctx context.Context) error {
 		l, err := uc.Loads.Get(ctx, loadID)
@@ -54,6 +68,9 @@ func (uc *CloseLoad) Handle(ctx context.Context, loadID shared.LoadID, shortShip
 		if err := uc.Sink.PublishLoadEvents(ctx, l.PullEvents()...); err != nil {
 			return err
 		}
+		if err := uc.confirmRemembered(ctx, l); err != nil {
+			return err
+		}
 		load = l
 		return nil
 	})
@@ -61,6 +78,37 @@ func (uc *CloseLoad) Handle(ctx context.Context, loadID shared.LoadID, shortShip
 		return nil, err
 	}
 	return load, nil
+}
+
+// confirmRemembered ship-confirms the just-closed load from a departure of
+// its trailer that the yard reported earlier (ADR 0015), inside the close's
+// unit of work. Nothing is confirmed unless the load has a trailer whose
+// latest remembered departure is unconsumed, carries a seal and is not older
+// than the load itself (a reused trailer's previous trip is not this load's
+// departure). The confirm is stamped with the close's time; the seal and
+// departed_at are the yard's.
+func (uc *CloseLoad) confirmRemembered(ctx context.Context, l *outboundload.OutboundLoad) error {
+	if l.Trailer() == "" {
+		return nil
+	}
+	f, ok, err := uc.Departures.Latest(ctx, l.SiteID(), l.Trailer())
+	if err != nil {
+		return err
+	}
+	if !ok || f.Consumed() || f.SealNumber == "" {
+		return nil
+	}
+	if created := l.CreatedAt(); !created.IsZero() && f.DepartedAt.Before(created) {
+		return nil
+	}
+	at := uc.Clock.Now()
+	confirmed, err := uc.Confirmer.Confirm(ctx, l, Departure{
+		TrailerID: f.TrailerID, Site: f.Site, SealNumber: f.SealNumber, DepartedAt: f.DepartedAt,
+	}, at)
+	if err != nil || !confirmed {
+		return err
+	}
+	return uc.Departures.MarkConsumed(ctx, f, at)
 }
 
 // applyShortShips FIRST marks the commanded short-ships on their packages
@@ -171,9 +219,12 @@ func (uc *ReopenLoad) Handle(ctx context.Context, loadID shared.LoadID) (*outbou
 }
 
 // CancelLoad is the supervisor's cancel (POST /loads/{loadId}/cancellations):
-// PLANNED -> CANCELLED. A load with packages assigned refuses
-// ErrLoadHasPackages: cancelling would strand them on a dead load (the model
-// leaves re-planning unmodelled); short-ship and close instead.
+// PLANNED -> CANCELLED. The aggregate names the state refusals first
+// (ErrLoadConfirmed for a SHIP_CONFIRMED load, ErrInvalidTransition for a
+// LOADING, CLOSED or CANCELLED one: apis/openapi.yaml cancelLoad). Only then,
+// a PLANNED load with packages assigned refuses ErrLoadHasPackages: cancelling
+// would strand them on a dead load (the model leaves re-planning unmodelled);
+// short-ship and close instead.
 type CancelLoad struct {
 	UoW   ports.UnitOfWork
 	Loads ports.LoadRepo
@@ -188,6 +239,9 @@ func (uc *CancelLoad) Handle(ctx context.Context, loadID shared.LoadID, reason s
 	err := uc.UoW.Do(ctx, func(ctx context.Context) error {
 		l, err := uc.Loads.Get(ctx, loadID)
 		if err != nil {
+			return err
+		}
+		if err := l.CheckCancellable(); err != nil {
 			return err
 		}
 		pkgs, err := uc.Pkgs.ListByLoad(ctx, loadID, repository.PackageFilter{}, "", 1)

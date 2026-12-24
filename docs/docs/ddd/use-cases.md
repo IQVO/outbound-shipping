@@ -23,7 +23,7 @@ Seventeen use cases live in `internal/application/usecases`: eight REST commands
 
 | Error | HTTP | Slug |
 |---|---|---|
-| malformed body, bad parameter, unknown query parameter, `ErrInvalidListQuery`, `ErrCancelReasonRequired`, `ErrRequiredField`, `ErrNoTimestamp`, `ErrVoidReasonRequired` | 400 | `bad-request`, `invalid-parameter`, `unknown-query-parameter` |
+| malformed body, bad parameter, unknown query parameter, `ErrInvalidListQuery`, `ErrCancelReasonRequired`, `ErrRequiredField`, `ErrNoTimestamp`, `ErrVoidReasonRequired`, a short-ship entry without a package or a reason (`shared.ErrShortShipReasonRequired`, `ErrShortShipPackageRequired`, `shippingpackage.ErrShortShipReasonRequired`, `outboundload.ErrInvalidShortShip`) | 400 | `bad-request`, `invalid-parameter`, `unknown-query-parameter` |
 | missing / reused `Idempotency-Key` | 400 / 409 | `idempotency-key-required` / `idempotency-key-reused` |
 | `shippingpackage.ErrNotStagingLocation` | 422 | `not-staging-location` |
 | `shippingpackage.ErrWrongLoad` | 409 | `wrong-load` |
@@ -72,10 +72,10 @@ Seventeen use cases live in `internal/application/usecases`: eight REST commands
 ### CloseLoad: `POST /loads/{loadId}/closures`
 
 - **Trigger:** a dock supervisor closes the load.
-- **Inputs:** body `{"short_ships": [{"package_id", "reason"}]}` (optional list; each entry needs both fields).
-- **Flow:** mark each commanded short-ship `SHORT_SHIPPED` first, then collect the packages still outstanding. A package already short-shipped by the diversion policy is recorded once with reason `DIVERTED`.
+- **Inputs:** body `{"short_ships": [{"package_id", "reason"}]}` (optional list; each entry needs both fields, otherwise `400 bad-request` before any package is touched).
+- **Flow:** mark each commanded short-ship `SHORT_SHIPPED` first, then collect the packages still outstanding. A package already short-shipped by the diversion policy that the command does not name is recorded once with reason `DIVERTED`; one the command does name is recorded once with the reason the operator gave (the operator's entry wins, [ADR 0010](/docs/adr/0010-spec-rulings-from-the-bdd-wave)). After the close is saved, in the same unit of work, a departure of the load's trailer that arrived earlier ship-confirms the load (see [OnDeparture](#ondeparture-trailerdeparted), [ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)); the response is then the `SHIP_CONFIRMED` load, and a refused confirm rolls the whole close back.
 - **Invariants:** the load must be `LOADING`; no package may be neither loaded nor short-shipped (`ErrPackagesOutstanding`); an unknown package in `short_ships` is `package-not-found`.
-- **Raises:** `LoadClosed` (`package_count` = loaded packages, `short_shipped_count`).
+- **Raises:** `LoadClosed` (`package_count` = loaded packages, `short_shipped_count`); when a remembered departure confirms the load, also `ShipmentConfirmed` and `BillOfLadingIssued`, and the packages become `SHIPPED`.
 
 ### ReopenLoad: `POST /loads/{loadId}/reopenings`
 
@@ -87,7 +87,7 @@ Seventeen use cases live in `internal/application/usecases`: eight REST commands
 
 - **Trigger:** a supervisor cancels a planned load.
 - **Inputs:** body `{"reason"}` (required).
-- **Invariants:** `PLANNED` only; a load that already has packages assigned refuses `ErrLoadHasPackages` (short-ship and close instead).
+- **Invariants:** the aggregate names the state refusals first: a `SHIP_CONFIRMED` load is `409 load-confirmed` (`ErrLoadConfirmed`), a `LOADING`, `CLOSED` or `CANCELLED` load is `409 load-state` (`ErrInvalidTransition`). Only a `PLANNED` load goes on: if it already has packages assigned it refuses `ErrLoadHasPackages` (`409 load-has-packages`: short-ship and close instead).
 - **Raises:** `LoadCancelled`.
 
 ### VoidBillOfLading: `POST /bills-of-lading/{bolNumber}/voids`
@@ -123,8 +123,15 @@ DropDiverted. An `EXPECTED` or `STAGED` package becomes `SHORT_SHIPPED` with rea
 ### BookAppointment: `DockAppointmentBooked`
 
 DoorFromAppointment. Always saves the appointment to the local copy. For an `OUTBOUND` appointment naming a `cpt_id`, assigns the door of that appointment to the first open load of `(site, cpt)` (`AssignDoor`, allowed while `PLANNED` or `LOADING`; a later appointment re-assigns).
-- **Ignored (copy still saved) when:** the appointment is inbound, names no cpt, or no open load of that cpt exists yet (planned, not implemented: assigning the door from the saved copy when the load is planned later; see [Troubleshooting](/docs/operations/troubleshooting#appointment-before-the-load-planned)).
+- **Ignored when:** the booking is older than the copy (a replay, or behind its own cancel or reschedule; the copy is not changed), unless the stored copy it completed is BOOKED, OUTBOUND, names a cpt and has a live window: then its STORED door goes to the doorless PLANNED loads of that cpt (`LoadDoorAssigned`). A CANCELLED copy never gives a door.
+- **Ignored (copy still saved) when:** the appointment is inbound, names no cpt, or no open load of that cpt exists yet; in the last case `ExpectPackage` assigns the door from the saved copy when it plans the load ([ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment)).
 - **Raises:** `LoadDoorAssigned`.
+
+### RescheduleAppointment / CancelAppointment: `DockAppointmentRescheduled`, `DockAppointmentCancelled`
+
+[ADR 0016](/docs/adr/0016-planning-a-load-takes-the-door-of-an-earlier-appointment). A reschedule moves the appointment copy to its new door and window; a cancel marks it `CANCELLED`, so no load planned afterwards takes its door. The `reason` is free text. The PLANNED load bound to the appointment follows in the same transaction; a load past PLANNED keeps its door (its trailer may be there). A change for an appointment never seen leaves a tombstone, so a late lower-version booking is ignored.
+- **Ignored when:** the copy already holds that version or a newer one.
+- **Raises:** `LoadDoorAssigned` for a PLANNED load bound to the appointment when a reschedule moves its door; `LoadDoorUnassigned` for it when the appointment is cancelled, or rescheduled to a window outside the load's run.
 
 ### DockTrailer: `TrailerDocked`
 
@@ -138,17 +145,18 @@ Records the completion in `door_work_completions`. No state change in v1. **Rais
 
 ### OnDeparture: `TrailerDeparted`
 
-ConfirmOnDeparture and FlagDepartureWithoutClose ([ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure)), split on the state of the latest load of `(site, trailer)`:
+ConfirmOnDeparture and FlagDepartureWithoutClose ([ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure), [ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)). First records the departure in `trailer_departures` (one row per site, trailer and departure time; not for an unknown trailer or a `SHIP_CONFIRMED` or `CANCELLED` load), then splits on the state of the latest load of `(site, trailer)`:
 
 | Load state | Effect |
 |---|---|
-| `CLOSED` and the departure carries a `seal_number` | `ConfirmShipment` (`SHIP_CONFIRMED`), every `LOADED` package becomes `SHIPPED`, one `BillOfLading` is issued with the carrier and SCAC read from the appointment copy, the seal, the package count and total weight. |
+| `CLOSED` and the departure carries a `seal_number` | `ConfirmShipment` (`SHIP_CONFIRMED`), every `LOADED` package becomes `SHIPPED`, one `BillOfLading` is issued with the carrier and SCAC read from the appointment copy, the seal, the package count and total weight; the remembered departure is marked consumed. |
 | `CLOSED` and no seal | Ignored: the document must certify the yard's seal; the load stays `CLOSED`. |
-| `LOADING`, or `PLANNED` with a trailer attached | Never confirmed. Every package not loaded raises `PackageMissedLoad` once; the load is left for a supervisor. |
+| `LOADING`, or `PLANNED` with a trailer attached | Not confirmed by the departure. Every package not loaded raises `PackageMissedLoad` once; the load is left for a supervisor. The departure stays remembered (unconsumed) and `CloseLoad` confirms from it (below). The load row is held at the version read, so a close racing this transaction makes it fail with `ErrConcurrentModification` and be redelivered. |
 | `SHIP_CONFIRMED` or `CANCELLED` | Ignored. |
 | no load has that trailer | Ignored. |
 
-- **Idempotency in three layers:** the inbox claim (same CloudEvents id), the `SHIP_CONFIRMED` refusal (any later departure) and the bill of lading's once-per-load invariant (`UNIQUE load_id`).
+- **Idempotency in four layers:** the inbox claim (same CloudEvents id), the remembered departure's key (one row per site, trailer and departure time) and its `consumed_at`, the `SHIP_CONFIRMED` refusal (any later departure) and the bill of lading's once-per-load invariant (`UNIQUE load_id`).
+- **Late close ([ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)):** `CloseLoad`, after closing and saving, in the same unit of work, asks the copy for the trailer's latest departure. If it is unconsumed, has a seal and is not older than the load's creation (a reused trailer), the load is confirmed with that seal and departure time (the same `ShipConfirmer` as above, stamped with the close's time) and the departure is consumed. A failed confirm rolls the close back. A load closed, reopened and closed again confirms the same way; a departure without a seal confirms nothing.
 - **Invariants:** only a `CLOSED` load confirms (`ErrLoadNotClosed`); the bill of lading needs a non-empty carrier, trailer and seal and at least one shipped package.
 - **Raises:** `ShipmentConfirmed` (orders = distinct `source_order_id` of the shipped packages, sorted) and `BillOfLadingIssued`, or `PackageMissedLoad`.
 
@@ -168,9 +176,11 @@ Folds `LoadPlanned`, `PackageStaged`, `PackageLoaded`, `PackageMissedLoad`, `Loa
 
 | Query | Served by | Notes |
 |---|---|---|
-| `GetLoad`, `ListLoads` | `GET /loads/{loadId}`, `GET /loads`; MCP resource `warehouse://outbound-shipping/loads/{loadId}` | keyset pagination, `limit` 1 to 200 (default 50) |
-| `GetPackage`, `ListLoadPackages` | `GET /loads/{loadId}/packages` | filter by package state |
+| `GetLoad`, `ListLoads` | `GET /loads/{loadId}`, `GET /loads`; MCP resource `warehouse://outbound-shipping/loads/{loadId}` | keyset pagination, `limit` 1 to 200 (default 50); `nextCursor` is `null` on the last page, also when that page is exactly full (the query reads one row past the page) |
+| `GetPackage`, `ListLoadPackages` | `GET /loads/{loadId}/packages` | filter by package state; same cursor rule |
 | `GetBillOfLading` | `GET /bills-of-lading/{bolNumber}` | |
-| `AdherenceReport` | `GET /reports/load-adherence` | reads `load_board`; `adherence` = `loads_closed / loads_total` |
+| `AdherenceReport` | `GET /reports/load-adherence` | reads `load_board`; `adherence` = `loads_closed / loads_total`; `loads_closed` counts every load that has closed, on time or late ([ADR 0010](/docs/adr/0010-spec-rulings-from-the-bdd-wave)) |
 | `LoadsAtRisk` | MCP `loads_at_risk` | open loads whose cutoff is within the horizon (default 4 h) |
 | `MissedLoads` | MCP `missed_loads` | packages that raised `PackageMissedLoad`, newest first |
+| `AuditLoad` | MCP `audit_load` (L2); A2A `shipment_status` with `include=audit` | the pre-departure consistency audit of one load from the local copies, through the pure `loadreview.AuditLoad` ([ADR 0014](/docs/adr/0014-load-audit-and-closure-checklist)) |
+| `ClosureChecklist` | MCP `get_closure_checklist`; A2A `shipment_status` with `include=checklist` | what one load still lacks to be closed out, through the pure `loadreview.ClosureChecklist` |

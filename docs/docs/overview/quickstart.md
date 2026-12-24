@@ -15,7 +15,7 @@ Source: `Makefile`, `cmd/api/config.go`, `cmd/mcp/main.go`, `apis/openapi.yaml`,
 
 | Need | Version / note | Used for |
 |---|---|---|
-| Go | `1.27.3` (`go.mod`) | build, tests |
+| Go | `1.27.4` (`go.mod`; bumped from `1.27.3` for GO-2026-6859 in `net/http`, PR 19, which also re-pinned the Dockerfile builder image) | build, tests |
 | `golangci-lint` | `v2.14.0` (`GOLANGCI_VERSION` in the Makefile) | `make lint`, part of `make check` |
 | Docker | any recent engine | **only** `make integration` (testcontainers boots its own Postgres and Kafka per test) |
 | `gremlins` | `v0.6.0` | `make mutation`, `make mutation-full` |
@@ -65,11 +65,11 @@ export DATABASE_URL='postgres://USER:PASSWORD@HOST:5432/outbound_shipping?sslmod
 go run ./cmd/mcp          # Streamable HTTP on :8090 (MCP_ADDR), also GET /healthz
 ```
 
-Its two tools and the load resource are described on [MCP tools](/docs/mcp/tools).
+Its seven tools and the load resource are described on [MCP tools](/docs/mcp/tools).
 
 ## First calls
 
-The service has no route that creates a package or a load: both appear when upstream Kafka events arrive (a `PackageManifested` plans the load and expects the package, see [Integration](/docs/ecosystem/integration)). The REST surface starts after that. Every POST needs an `Idempotency-Key` header (the spec asks for 16 to 128 characters); a request without one is `400 idempotency-key-required`.
+The service has no route that creates a package or a load: both appear when upstream Kafka events arrive (a `PackageManifested` plans the load and expects the package, see [Integration](/docs/ecosystem/integration)). The REST surface starts after that. Every POST needs an `Idempotency-Key` header (1 to 128 characters); a request without one is `400 idempotency-key-required`.
 
 Read the loads of a site (identifiers below are the ones the BDD feature uses):
 
@@ -102,7 +102,7 @@ curl -s -X POST http://localhost:8080/loads/LOAD_ID/closures \
   -d '{"short_ships":[]}'
 ```
 
-There is no REST route that ship-confirms a load: the confirmation follows the trailer's physical departure (`TrailerDeparted` from yard-management, [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure)). After it, the bill of lading is readable:
+There is no REST route that ship-confirms a load: the confirmation follows the trailer's physical departure (`TrailerDeparted` from yard-management, [ADR 0002](/docs/adr/0002-ship-confirm-follows-the-physical-departure); if the truck left before the load was closed, the close ship-confirms it, [ADR 0015](/docs/adr/0015-a-departure-before-the-close-is-remembered)). After it, the bill of lading is readable:
 
 ```bash
 curl -s http://localhost:8080/bills-of-lading/BOL_NUMBER
@@ -118,7 +118,7 @@ curl -s -X POST http://localhost:8080/missed-load-sweeps \
   -d '{"site_id":"SITE-1"}'
 ```
 
-The service is **built on `develop`, not deployed**: the Helm chart exists in `charts/outbound-shipping/`, but there is no entry in warehouse-infra (no `apps.yaml` entry, no helm values, no pinned image), so nothing is deployed and no Kong route exists for it yet (see [Runbook](/docs/operations/runbook#helm-chart)). Until then the calls above go straight to the process.
+The service is **released as `v0.1.0` and applied to the k3s cluster** (2026-11-12): one `api` replica runs at `857edfd`, and the Kong route `/api/outbound-shipping` that the helm values declare is rendered and answered 200 through the cluster gateway (read 2026-11-13; see [Runbook](/docs/operations/runbook#deployment-status-applied-to-k3s-running-v010)). The calls above still go to a process you started yourself.
 
 ## What to read next
 

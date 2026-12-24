@@ -102,6 +102,33 @@ type Appointment struct {
 	WindowStart   time.Time
 	WindowEnd     time.Time
 	Version       int64
+	// BookedAt is the producer's booking instant (the CloudEvents time of
+	// the DockAppointmentBooked); zero when unknown. "The latest booking"
+	// is ordered by it, never by when this service received it.
+	BookedAt time.Time
+	// Cancelled is true once a DockAppointmentCancelled was applied: the
+	// copy is kept but never gives a door.
+	Cancelled bool
+}
+
+// AppointmentReschedule is one DockAppointmentRescheduled applied to the
+// copy: the new door and window at the producer's version.
+type AppointmentReschedule struct {
+	AppointmentID shared.AppointmentID
+	Site          shared.SiteID
+	DoorCode      shared.DoorCode
+	WindowStart   time.Time
+	WindowEnd     time.Time
+	Version       int64
+}
+
+// AppointmentCancel is one DockAppointmentCancelled applied to the copy.
+// Site and DoorCode seed the tombstone when the copy never saw the booking.
+type AppointmentCancel struct {
+	AppointmentID shared.AppointmentID
+	Site          shared.SiteID
+	DoorCode      shared.DoorCode
+	Version       int64
 }
 
 // DoorWorkCompletion is the DoorWorkCompleted copy row (yard fixture
@@ -114,6 +141,23 @@ type DoorWorkCompletion struct {
 	AppointmentID shared.AppointmentID
 	CompletedAt   time.Time
 }
+
+// DepartureFact is one TrailerDeparted remembered in the departure copy
+// (ADR 0015): the physical fact that a trailer left a site, with the seal the
+// yard recorded ("" when it recorded none) and the CloudEvents id that
+// carried it. ConsumedAt is set once a ship-confirm used the fact; zero until
+// then. Record ignores it (a fact is always recorded unconsumed).
+type DepartureFact struct {
+	Site       shared.SiteID
+	TrailerID  shared.TrailerID
+	SealNumber string
+	DepartedAt time.Time
+	EventID    string
+	ConsumedAt time.Time
+}
+
+// Consumed reports whether a ship-confirm already used the fact.
+func (f DepartureFact) Consumed() bool { return !f.ConsumedAt.IsZero() }
 
 // LoadFilter narrows LoadRepo.List. Empty values mean "no filter".
 type LoadFilter struct {

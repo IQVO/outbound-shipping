@@ -105,3 +105,16 @@ func TestCloseLoadFromPlannedRefused(t *testing.T) {
 	l := plannedLoad(t)
 	wantErr(t, l.CloseLoad(CloseInput{At: planAt}), ErrInvalidTransition)
 }
+
+func TestRehydrateKeepsTheCreationInstantAndZeroMeansUnknown(t *testing.T) {
+	p := validRehydrateParams()
+	l, err := Rehydrate(p)
+	if err != nil || !l.CreatedAt().IsZero() {
+		t.Fatalf("created=%v err=%v want zero (unknown)", l.CreatedAt(), err)
+	}
+	p.CreatedAt = time.Date(2026, 11, 6, 9, 0, 0, 0, time.FixedZone("x", 3600))
+	l, err = Rehydrate(p)
+	if err != nil || !l.CreatedAt().Equal(p.CreatedAt) || l.CreatedAt().Location() != time.UTC {
+		t.Fatalf("created=%v err=%v want %v in UTC", l.CreatedAt(), err, p.CreatedAt)
+	}
+}

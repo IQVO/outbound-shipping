@@ -14,9 +14,13 @@ import (
 // DockTopic is dock-scheduling's integration topic.
 const DockTopic = "warehouse.dock-scheduling.events"
 
-// TypeDockAppointmentBooked is the only dock-scheduling type this service
-// acts on.
-const TypeDockAppointmentBooked = "com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked"
+// The dock-scheduling types this service acts on. Rescheduled and
+// Cancelled only update the appointment copy (ADR 0016).
+const (
+	TypeDockAppointmentBooked      = "com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked"
+	TypeDockAppointmentRescheduled = "com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentRescheduled"
+	TypeDockAppointmentCancelled   = "com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled"
+)
 
 // The payload mirrors dock-scheduling's merged contract, pinned at
 // contracts/dock-scheduling.asyncapi.yaml (ADR 0007, proven by
@@ -40,9 +44,32 @@ type dockAppointmentBookedData struct {
 	Version       int64  `json:"version"`
 }
 
-// DockUseCases is the use case the dock consumer dispatches to.
+// dockAppointmentRescheduledData reads the new door and window; the
+// previous_* fields and the tolerance are ignored.
+type dockAppointmentRescheduledData struct {
+	AppointmentID string `json:"appointment_id"`
+	SiteID        string `json:"site_id"`
+	DoorCode      string `json:"door_code"`
+	WindowStart   string `json:"window_start"`
+	WindowEnd     string `json:"window_end"`
+	Version       int64  `json:"version"`
+}
+
+// dockAppointmentCancelledData: reason is free text (the producer adds
+// values, e.g. DOOR_RETIRED), never an enum here.
+type dockAppointmentCancelledData struct {
+	AppointmentID string `json:"appointment_id"`
+	SiteID        string `json:"site_id"`
+	DoorCode      string `json:"door_code"`
+	Reason        string `json:"reason"`
+	Version       int64  `json:"version"`
+}
+
+// DockUseCases are the use cases the dock consumer dispatches to.
 type DockUseCases struct {
-	Book *usecases.BookAppointment
+	Book       *usecases.BookAppointment
+	Reschedule *usecases.RescheduleAppointment
+	Cancel     *usecases.CancelAppointment
 }
 
 // DockHandlers maps the dock topic's consumed type to its use case.
@@ -67,6 +94,37 @@ func DockHandlers(uc DockUseCases, logger *slog.Logger) map[string]HandlerFunc {
 					WindowEnd:     parseInstant(d.WindowEnd),
 					Version:       d.Version,
 					BookedAt:      envelopeTime(e),
+				})
+			})
+		},
+		TypeDockAppointmentRescheduled: func(ctx context.Context, e ce.Event) error {
+			d, err := decodeData[dockAppointmentRescheduledData](e)
+			if err != nil {
+				return err
+			}
+			return apply(ctx, logger, e, func() (usecases.Outcome, error) {
+				return uc.Reschedule.Handle(ctx, e.ID(), usecases.AppointmentReschedule{
+					AppointmentID: shared.AppointmentID(d.AppointmentID),
+					Site:          shared.SiteID(d.SiteID),
+					DoorCode:      shared.DoorCode(d.DoorCode),
+					WindowStart:   parseInstant(d.WindowStart),
+					WindowEnd:     parseInstant(d.WindowEnd),
+					Version:       d.Version,
+				})
+			})
+		},
+		TypeDockAppointmentCancelled: func(ctx context.Context, e ce.Event) error {
+			d, err := decodeData[dockAppointmentCancelledData](e)
+			if err != nil {
+				return err
+			}
+			return apply(ctx, logger, e, func() (usecases.Outcome, error) {
+				return uc.Cancel.Handle(ctx, e.ID(), usecases.AppointmentCancellation{
+					AppointmentID: shared.AppointmentID(d.AppointmentID),
+					Site:          shared.SiteID(d.SiteID),
+					DoorCode:      shared.DoorCode(d.DoorCode),
+					Reason:        d.Reason,
+					Version:       d.Version,
 				})
 			})
 		},
