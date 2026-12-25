@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
 	"github.com/claudioed/outbound-shipping/internal/application/ports"
 	"github.com/claudioed/outbound-shipping/internal/application/repository"
 )
@@ -245,7 +246,7 @@ func (m *Idempotency) finishRejected(w http.ResponseWriter, r *http.Request, key
 			err = m.Store.Save(r.Context(), rec)
 		}
 		if err != nil {
-			m.Logger.WarnContext(r.Context(), "idempotency: answer not stored", "error", logSafe(err.Error()))
+			m.Logger.WarnContext(r.Context(), "idempotency: answer not stored", "error", logSafe(errdesc.Describe(err)))
 			flush(w, out)
 			return
 		}

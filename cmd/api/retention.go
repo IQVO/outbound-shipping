@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
 	"github.com/claudioed/outbound-shipping/internal/application/ports"
 )
 
@@ -43,7 +44,7 @@ func startIdempotencyPurge(store idempotencyPurger, logger *slog.Logger) *worker
 		for {
 			switch n, err := purgeExpiredKeys(ctx, store, idempotencyPurgeBatch); {
 			case err != nil && ctx.Err() == nil:
-				logger.ErrorContext(ctx, "idempotency purge failed", "deleted", n, "error", err)
+				logger.ErrorContext(ctx, "idempotency purge failed", "deleted", n, "error", errdesc.Describe(err))
 			case n > 0:
 				logger.InfoContext(ctx, "idempotency purge done", "deleted", n)
 			}

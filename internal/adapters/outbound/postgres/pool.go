@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres/pgtrace"
 )
 
 // MaxConns is this adapter's per-process connection ceiling.
@@ -32,5 +34,5 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		return err
 	}
 
-	return pgxpool.NewWithConfig(ctx, config)
+	return pgtrace.Open(ctx, config)
 }
