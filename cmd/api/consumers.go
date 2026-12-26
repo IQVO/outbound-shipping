@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+
 	inboundkafka "github.com/claudioed/outbound-shipping/internal/adapters/inbound/kafka"
 	outboundkafka "github.com/claudioed/outbound-shipping/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/outbound-shipping/internal/adapters/outbound/outbox"
@@ -33,7 +35,7 @@ func startConsumers(cfg config, logger *slog.Logger, uc wiredPolicies) []*worker
 		go func() {
 			defer close(w.done)
 			if err := c.Run(ctx); !errors.Is(err, context.Canceled) {
-				logger.Error("kafka consumer stopped", "consumer", name, "error", err)
+				logger.Error("kafka consumer stopped", "consumer", name, "error", errdesc.Describe(err))
 			}
 		}()
 		return w
@@ -72,7 +74,7 @@ func startRelay(cfg config, store outboxrelay.Store, logger *slog.Logger) (*outb
 		logger.Info("outbox relay running", "interval", cfg.OutboxInterval,
 			"batch", cfg.OutboxBatch, "max_attempts", cfg.OutboxMaxAttempt)
 		if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("outbox relay stopped", "error", err)
+			logger.Error("outbox relay stopped", "error", errdesc.Describe(err))
 		}
 	}()
 	return sink, w
@@ -95,7 +97,7 @@ func (a *application) runConsumers(ctx context.Context) error {
 		<-w.done
 		if w.closer != nil {
 			if err := w.closer.Close(); err != nil {
-				a.logger.Error("kafka consumer close failed", "consumer", w.name, "error", err)
+				a.logger.Error("kafka consumer close failed", "consumer", w.name, "error", errdesc.Describe(err))
 			}
 		}
 	}
