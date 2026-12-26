@@ -1,4 +1,4 @@
-package requestlog
+package httpobs
 
 import (
 	"context"

@@ -74,7 +74,7 @@ func (w topicWait) await(ctx context.Context) error {
 		}
 		if time.Since(lastLog) >= logEvery {
 			logger.InfoContext(ctx, "consumed topics do not exist yet; the consumer group has not joined",
-				"missing_topics", missing, "error", sanitizeErr(err))
+				"missing_topics", missing, "error", describeErr(err))
 			lastLog = time.Now()
 		}
 		if err := sleep(ctx, delay); err != nil {

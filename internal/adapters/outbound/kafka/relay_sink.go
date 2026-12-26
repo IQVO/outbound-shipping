@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/claudioed/outbound-shipping/internal/adapters/kafka/producerspan"
 	"github.com/claudioed/outbound-shipping/internal/application/outbox"
 )
 
@@ -39,17 +41,25 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...outbox.Message) error {
 		return nil
 	}
 	out := make([]kafkago.Message, len(msgs))
+	spans := make([]trace.Span, len(msgs))
 	for i, m := range msgs {
 		if m.Topic == "" {
 			return fmt.Errorf("kafka relay sink: message %d (%s) has no topic", i, m.EventType)
 		}
+	}
+	for i, m := range msgs {
 		headers := make([]kafkago.Header, len(m.Headers))
 		for j, h := range m.Headers {
 			headers[j] = kafkago.Header{Key: h.Key, Value: []byte(h.Value)}
 		}
 		out[i] = kafkago.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: headers}
+		spans[i] = producerspan.Relay(ctx, &out[i])
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
+	err := s.writer.WriteMessages(ctx, out...)
+	for _, span := range spans {
+		producerspan.End(span, err)
+	}
+	if err != nil {
 		return fmt.Errorf("kafka relay sink: write %d message(s): %w", len(out), err)
 	}
 	return nil

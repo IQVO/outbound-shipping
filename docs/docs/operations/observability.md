@@ -7,7 +7,7 @@ description: "What outbound-shipping emits today: OpenTelemetry metrics and span
 
 # Observability
 
-Source: `cmd/api/main.go` (`newLogger`), `cmd/api/telemetry.go`, `cmd/mcp/telemetry.go`, `internal/adapters/outbound/telemetry/*.go`, `internal/adapters/inbound/requestlog/requestlog.go`, `internal/adapters/inbound/kafka/*.go`, `internal/adapters/outbound/outbox/relay.go`, `internal/adapters/outbound/postgres/outbox_repository.go`, `internal/adapters/inbound/http/*.go`, `go.mod`; warehouse-infra `origin/develop` (`terraform/apps.yaml`, `scripts/gen-context-dashboards.py`, `terraform/alerting/warehouse-alert-rules.json`, `terraform/dashboards/contexts/outbound-shipping.json`, `helm-values/outbound-shipping.yaml`; checked 2026-11-11).
+Source: `cmd/api/main.go` (`newLogger`), `cmd/api/telemetry.go`, `cmd/mcp/telemetry.go`, `internal/adapters/outbound/telemetry/*.go`, `internal/adapters/httpobs/*.go`, `internal/adapters/inbound/kafka/*.go`, `internal/adapters/outbound/outbox/relay.go`, `internal/adapters/outbound/postgres/outbox_repository.go`, `internal/adapters/inbound/http/*.go`, `go.mod`; warehouse-infra `origin/develop` (`terraform/apps.yaml`, `scripts/gen-context-dashboards.py`, `terraform/alerting/warehouse-alert-rules.json`, `terraform/dashboards/contexts/outbound-shipping.json`, `helm-values/outbound-shipping.yaml`; checked 2026-11-11).
 
 This service is released as `v0.1.0`, registered in warehouse-infra and applied to the k3s cluster (one `api` pod running `857edfd` since 2026-11-12). That image predates the OpenTelemetry setup described below: nothing here has been observed on the running pod, so read the signal list as what the code of `develop` emits once an image carrying it runs with telemetry on, and the dashboard section as the state of 2026-11-13.
 
@@ -29,9 +29,11 @@ Expected Prometheus series, from the OTel to Prometheus naming rules (the Collec
 
 `outbound.loads.closures` counts every attempt of the supervisor's close, including a malformed body. Idempotency-Key replays are answered by the middleware and are not counted twice. `reason` values are the slugs of the problem catalogue in `internal/adapters/inbound/http/errors.go` (for example `packages-outstanding`, `load-state`, `load-not-found`, `bad-request`, `internal-error`).
 
-**Trace context across Kafka.** `OutboxRepo.Insert` injects the W3C trace context of the request into each outbox row's `headers`, and the relay copies the stored headers onto the Kafka message. With telemetry on, those headers carry `traceparent` (and `baggage`); with it off the propagator is the global no-op and the list stays empty. Not evidenced: any consumer in this repository extracting the trace context from a consumed message.
+**Trace context across Kafka.** `OutboxRepo.Insert` injects the W3C trace context into each outbox row's `headers`. The relay starts a `kafka.publish <topic>` producer span per message as a child of it and sends that span's context (a row stored without `traceparent` is sent unchanged). Every consumer starts a `kafka.consume <topic>` span from the message headers; dead letters get their own producer span ([ADR 0018](/docs/adr/0018-fleet-observability-standard-v2)).
 
-**Not instrumented yet** (follow-up work, not part of ADR 0008): consumer lag, outbox backlog depth, dead-letter rate, and a counter on the ship-confirm policy. Operate those from the logs and the SQL signals below.
+**Other spans.** otelpgx query spans and pool statistics on every pool (no parameter values; errors reduced to SQLSTATE), `mcp.tool <name>` per tool call and `a2a.skill <id>` per skill run. `GET /healthz` and `GET /readyz` produce no span, metric or access-log line. The A2A binary (`OTEL_SERVICE_NAME` default `outbound-shipping-a2a`) uses the same setup.
+
+**Not instrumented yet** (follow-up work, not part of ADR 0008 or 0018): consumer lag, outbox backlog depth, dead-letter rate, and a counter on the ship-confirm policy. Operate those from the logs and the SQL signals below.
 
 ## Logs
 
@@ -57,11 +59,11 @@ JSON records on stdout through `log/slog` (`slog.NewJSONHandler`), level from `L
 | `readiness: dependency is not ready` | warn | `dependency`, `error` | A `/readyz` check failed (`postgres` or `kafka`). |
 | `request failed` | error | `error`, `method`, `path` | An unmapped error became a 500. |
 | `handler panicked` | error | `panic`, `method`, `path` | A panic was recovered into a 500. |
-| `http request` | info (error for a 5xx) | `method`, `path`, `status`, `duration_ms`, `bytes`, `request_id` | One access-log line per request on both binaries (`RequestLogger`). |
+| `http request` | info (error for a 5xx) | `method`, `path`, `status`, `duration_ms`, `bytes`, `request_id` | One access-log line per non-probe request on every HTTP binary (`RequestLogger`). |
 | `telemetry configured` / `telemetry disabled: OTEL_EXPORTER_OTLP_ENDPOINT is not set` | info | `service_name`, `otlp_endpoint` (configured only) | Written once at boot by each binary. |
 | `telemetry flush failed on shutdown` | warn | `error` | The final export at shutdown did not complete within 5 s. |
 
-Request-derived values (`method`, `path`) pass through `logSafe` (or, in the access log, the equivalent in `internal/adapters/inbound/requestlog`), which strips CR and LF. Messages are JSON on stdout only; the container root filesystem is meant to be read-only. There is no log of the `Idempotency-Key`.
+Error attributes never quote payload or database values (`internal/application/errdesc`); the full cause of a refused event is only in the dead letter's `x-dlq-error`. Request-derived values (`method`, `path`) pass through `logSafe` (or, in the access log, the equivalent in `internal/adapters/httpobs`), which strips CR and LF. Messages are JSON on stdout only; the container root filesystem is meant to be read-only. There is no log of the `Idempotency-Key`.
 
 ## Probes
 

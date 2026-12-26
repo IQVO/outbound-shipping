@@ -47,6 +47,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+
 	inbounda2a "github.com/claudioed/outbound-shipping/internal/adapters/inbound/a2a"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/postgres"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/system"
@@ -67,7 +69,7 @@ var errBadAgentURL = errors.New("A2A_AGENT_URL is required: an absolute http(s) 
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a server exited with error", "error", err)
+		slog.Error("a2a server exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }

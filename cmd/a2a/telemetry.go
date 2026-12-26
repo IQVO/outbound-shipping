@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/telemetry"
 )
 
@@ -50,7 +52,7 @@ func startTelemetry(logger *slog.Logger, serviceName, serviceVersion, otlpEndpoi
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdownTelemetry(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Describe(err))
 		}
 	}, nil
 }
