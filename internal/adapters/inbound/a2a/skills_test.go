@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -524,5 +525,23 @@ func TestSkillRunEmitsASpanWithTheSkillAttribute(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no a2a.skill span recorded")
+	}
+}
+
+// A client-chosen skill id reaches neither the span name nor its status.
+func TestUnknownSkillSpanCarriesNoClientText(t *testing.T) {
+	prev := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(prev) })
+	recorder := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+
+	wr := newWire(t, Deps{Reads: seeded(t)})
+	wr.skill(t, "secret-value", map[string]any{})
+
+	for _, span := range recorder.Ended() {
+		dump := fmt.Sprint(span.Name(), span.Status().Description, span.Attributes())
+		if strings.Contains(dump, "secret-value") {
+			t.Errorf("span quotes the client: %s", dump)
+		}
 	}
 }

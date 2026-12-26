@@ -1,4 +1,4 @@
-package requestlog_test
+package httpobs_test
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/claudioed/outbound-shipping/internal/adapters/inbound/requestlog"
+	"github.com/claudioed/outbound-shipping/internal/adapters/httpobs"
 )
 
 func serve(t *testing.T, status int, target string) map[string]any {
@@ -23,7 +23,7 @@ func serve(t *testing.T, status int, target string) map[string]any {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(requestlog.RequestLogger(logger))
+	r.Use(httpobs.RequestLogger(logger))
 	r.Get("/*", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte("body"))

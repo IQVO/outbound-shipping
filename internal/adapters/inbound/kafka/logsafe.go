@@ -1,7 +1,11 @@
 package kafka
 
 import (
+	"errors"
 	"strings"
+
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -13,10 +17,12 @@ func sanitizeLog(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
-// sanitizeErr is sanitizeLog for an error's text ("" for a nil error).
-func sanitizeErr(err error) string {
-	if err == nil {
-		return ""
+// describeErr is err's text for a log line or a span ("" for a nil error),
+// without the payload values that domain, Postgres, JSON and time errors
+// quote. The full cause goes only to the dead letter's x-dlq-error.
+func describeErr(err error) string {
+	if errors.Is(err, usecases.ErrInvalidEvent) {
+		return usecases.ErrInvalidEvent.Error()
 	}
-	return sanitizeLog(err.Error())
+	return sanitizeLog(errdesc.Describe(err))
 }

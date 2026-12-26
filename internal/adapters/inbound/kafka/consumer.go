@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/outbound-shipping/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
 	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 )
 
@@ -144,7 +146,7 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 	logger := defaultLogger(c.Logger)
 	e, err := cloudevents.Decode(value)
 	if err != nil {
-		logger.WarnContext(ctx, "skipping a message that is not a valid CloudEvent", "consumer", c.Name, "topic", c.Topic, "error", sanitizeErr(err))
+		logger.WarnContext(ctx, "skipping a message that is not a valid CloudEvent", "consumer", c.Name, "topic", c.Topic, "error", cloudevents.ErrNotCloudEvent.Error())
 		return nil
 	}
 	handle, ok := c.Handlers[e.Type()]
@@ -156,10 +158,10 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 		return err
 	}
 	if c.DeadLetterInvalid && c.DLQ != nil {
-		logger.WarnContext(ctx, "dead-lettering an event that can never be applied", "consumer", c.Name, "type", sanitizeLog(e.Type()), "event_id", sanitizeLog(e.ID()), "error", sanitizeErr(err))
+		logger.WarnContext(ctx, "dead-lettering an event that can never be applied", "consumer", c.Name, "type", sanitizeLog(e.Type()), "event_id", sanitizeLog(e.ID()), "error", describeErr(err))
 		return fmt.Errorf("%w: %w", errPoison, err)
 	}
-	logger.WarnContext(ctx, "skipping an event that can never be applied", "consumer", c.Name, "type", sanitizeLog(e.Type()), "event_id", sanitizeLog(e.ID()), "error", sanitizeErr(err))
+	logger.WarnContext(ctx, "skipping an event that can never be applied", "consumer", c.Name, "type", sanitizeLog(e.Type()), "event_id", sanitizeLog(e.ID()), "error", describeErr(err))
 	return nil
 }
 
@@ -167,9 +169,23 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 func decodeData[T any](e ce.Event) (T, error) {
 	var v T
 	if err := e.DataAs(&v); err != nil {
-		return v, fmt.Errorf("%w: %w", errBadPayload, err)
+		// The SDK's error quotes the whole payload: never wrap it.
+		return v, fmt.Errorf("%w: %s", errBadPayload, decodeReason[T](e.Data()))
 	}
 	return v, nil
+}
+
+// decodeReason says why data does not decode into a T, naming only the field
+// and the JSON kind.
+func decodeReason[T any](data []byte) string {
+	var v T
+	err := json.Unmarshal(data, &v)
+	var typeErr *json.UnmarshalTypeError
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &typeErr) || errors.As(err, &syntaxErr) {
+		return errdesc.Describe(err)
+	}
+	return "data does not match the event schema"
 }
 
 // logOutcome records what a consumer use case did.

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
 )
 
 // Dependency is one thing /readyz needs to be true: a name for the response
@@ -93,7 +95,7 @@ func (g *Readiness) Failing(ctx context.Context) []string {
 	var failing []string
 	for _, d := range g.deps {
 		if err := d.Check(checkCtx); err != nil {
-			slog.WarnContext(ctx, "readiness: dependency is not ready", "dependency", d.Name, "error", logSafe(err.Error()))
+			slog.WarnContext(ctx, "readiness: dependency is not ready", "dependency", d.Name, "error", logSafe(errdesc.Describe(err)))
 			failing = append(failing, d.Name)
 		}
 	}
