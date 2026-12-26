@@ -8,7 +8,9 @@ import (
 	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 	"github.com/claudioed/outbound-shipping/internal/domain/billoflading"
 	"github.com/claudioed/outbound-shipping/internal/domain/outboundload"
+	"github.com/claudioed/outbound-shipping/internal/domain/receiverprofile"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
+	"github.com/claudioed/outbound-shipping/internal/domain/shared/gs1"
 	"github.com/claudioed/outbound-shipping/internal/domain/shippingpackage"
 )
 
@@ -155,6 +157,16 @@ var problemCatalogue = []struct {
 	{repository.ErrLoadNotFound, newProblem(http.StatusNotFound, "load-not-found", "Outbound load not found", replayRetryable)},
 	{repository.ErrPackageNotFound, newProblem(http.StatusNotFound, "package-not-found", "Shipping package not found", replayRetryable)},
 	{repository.ErrBolNotFound, newProblem(http.StatusNotFound, "bol-not-found", "Bill of lading not found", replayRetryable)},
+
+	// Shipping units, receivers and despatch advices (ADR 0019).
+	{usecases.ErrSSCCPrefixNotConfigured, newProblem(http.StatusConflict, "sscc-prefix-not-configured", "No GS1 company prefix is configured", replayRetryable).withDetail("set SHIPPER_GS1_COMPANY_PREFIX to assign SSCCs")},
+	{repository.ErrSSCCSerialExhausted, newProblem(http.StatusConflict, "sscc-serial-exhausted", "No SSCC serial reference is left for the company prefix", replayRetryable)},
+	{gs1.ErrInvalidGLN, newProblem(http.StatusBadRequest, "invalid-gln", "Not a valid GLN", replayFinal).withDetail("a GLN is 13 digits with a valid check digit")},
+	{receiverprofile.ErrInvalidLabelFormat, badRequest.withDetail("label_format must be GS1_128_SSCC")},
+	{receiverprofile.ErrRequiredField, badRequest},
+	{repository.ErrReceiverProfileNotFound, newProblem(http.StatusNotFound, "receiver-profile-not-found", "Receiver profile not found", replayRetryable)},
+	{usecases.ErrShippingInstructionsFrozen, newProblem(http.StatusConflict, "shipping-instructions-frozen", "The order has shipped; its shipping instructions are frozen", replayFinal)},
+	{usecases.ErrShippingUnitLabelMissing, newProblem(http.StatusConflict, "shipping-unit-label-missing", "A shipping unit that needs an SSCC has none", replayRetryable)},
 
 	// Concurrency.
 	{repository.ErrConcurrentModification, newProblem(http.StatusConflict, "concurrent-modification", "The resource was modified by another request; re-fetch the latest version and retry", replayRetryable)},

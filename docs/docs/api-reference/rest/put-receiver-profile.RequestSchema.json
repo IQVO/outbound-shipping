@@ -1,0 +1,1 @@
+{"title":"Body","body":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["despatch_advice_required","label_format"],"properties":{"despatch_advice_required":{"type":"boolean"},"label_format":{"type":"string","enum":["GS1_128_SSCC"]}},"title":"ReceiverProfileRequest"}}}}}

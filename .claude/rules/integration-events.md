@@ -82,6 +82,7 @@ cross-repo). Recorded in this repo as
 | `com.warehouse.wms.outbound-shipping.shippingpackage.PackageMissedLoad` | `warehouse.outbound-shipping.events` | aggregate id | `urn:warehouse:outbound-shipping:events:PackageMissedLoad:v1` |
 | `com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingIssued` | `warehouse.outbound-shipping.events` | aggregate id | `urn:warehouse:outbound-shipping:events:BillOfLadingIssued:v1` |
 | `com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingVoided` | `warehouse.outbound-shipping.events` | aggregate id | `urn:warehouse:outbound-shipping:events:BillOfLadingVoided:v1` |
+| `com.warehouse.wms.outbound-shipping.despatchadvice.DespatchAdviceIssued` | `warehouse.outbound-shipping.events` | `<load_id>:<receiver_gln>` | `urn:warehouse:outbound-shipping:events:DespatchAdviceIssued:v1` |
 
 Analytics-only rows (`LoadPlanned`, `LoadDoorAssigned`, `LoadCancelled`,
 `PackageStaged`, `PackageLoaded`, `PackageUnloaded`, `BillOfLadingIssued`,

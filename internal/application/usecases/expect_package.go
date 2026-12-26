@@ -57,6 +57,9 @@ type Manifest struct {
 	Cutoff        time.Time // the manifested cpt instant; zero when unknown
 	WeightG       float64
 	ManifestedAt  time.Time
+	// Lines and Container are additive (ADR 0019): empty when unknown.
+	Lines     []shippingpackage.Line
+	Container *shippingpackage.Container
 }
 
 // Handle applies one manifestation, retrying once when it lost the
@@ -104,6 +107,7 @@ func (uc *ExpectPackage) expect(ctx context.Context, m Manifest) (Outcome, error
 	pkg, err := shippingpackage.Expect(shippingpackage.ExpectInput{
 		PackageID: m.PackageID, Site: m.SiteID, SourceOrderID: m.SourceOrderID,
 		WorkUnitRef: m.OrderRef, WeightG: m.WeightG, At: uc.Clock.Now(),
+		Lines: m.Lines, Container: m.Container,
 	})
 	if err != nil {
 		return "", invalid(err)

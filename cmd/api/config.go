@@ -29,6 +29,8 @@ type config struct {
 	OutboxBatch    int
 	// OutboxMaxAttempt is the relay's attempt cap: 0 means unlimited.
 	OutboxMaxAttempt int
+
+	Shipper shipperConfig
 }
 
 // groupVars are the required consumer-group variables; the composition root
@@ -94,6 +96,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 		c.Groups[key] = v
 	}
+	shipper, shipperProblems := loadShipperConfig(getenv)
+	c.Shipper = shipper
+	problems = append(problems, shipperProblems...)
 	if len(problems) > 0 {
 		return config{}, errors.Join(problems...)
 	}

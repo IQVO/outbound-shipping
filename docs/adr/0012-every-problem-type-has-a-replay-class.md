@@ -90,6 +90,12 @@ body it is `409 idempotency-key-reused` (`TestARetryableLoserOfARaceAnswersWhatT
 | `load-not-found` | RETRYABLE | 404 | loads are planned by events (`expect_package.go`), never by a request. J1 |
 | `package-not-found` | RETRYABLE | 404 | packages arrive with `PackageManifested`; also a close naming a package that is not on the load (`load_commands.go` 88). J1 |
 | `bol-not-found` | RETRYABLE | 404 | bills of lading are issued on the departure event. J1 |
+| `sscc-prefix-not-configured` | RETRYABLE | 409 | configuration can be set (ADR 0019) |
+| `sscc-serial-exhausted` | RETRYABLE | 409 | a new prefix restores serials (ADR 0019) |
+| `invalid-gln` | FINAL | 400 | a function of the request alone (ADR 0019) |
+| `receiver-profile-not-found` | RETRYABLE | 404 | a profile can be put later (ADR 0019) |
+| `shipping-instructions-frozen` | FINAL | 409 | a shipped package never un-ships (ADR 0019) |
+| `shipping-unit-label-missing` | RETRYABLE | 409 | the SSCC can be assigned (ADR 0019) |
 | `concurrent-modification` | RETRYABLE | 409 | the optimistic lock was lost (`package_repo.go` `Save`, `load_repo.go`, `copies_repo.go`); nothing committed |
 | `internal-error` | RETRYABLE | 500 | a 5xx is never stored |
 | `dependency-unavailable` | RETRYABLE | 503 | the `/readyz` answer, no keyed route; a 5xx is never stored |

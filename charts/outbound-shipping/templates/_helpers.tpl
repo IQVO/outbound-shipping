@@ -219,7 +219,22 @@ Every render-time requirement of the real runtime, in one include. The api
 Deployment (always rendered) includes it, so a mis-set release fails
 `helm template` / `helm install` whichever component is enabled.
 */}}
+{{- define "outbound-shipping.requireShipper" -}}
+{{- $prefix := toString .Values.config.shipperGs1CompanyPrefix -}}
+{{- if and $prefix (not (regexMatch "^[0-9]{7,10}$" $prefix)) -}}
+{{- fail "config.shipperGs1CompanyPrefix must be 7 to 10 digits (quote it)" -}}
+{{- end -}}
+{{- $digit := toString .Values.config.shipperSsccExtensionDigit -}}
+{{- if and $digit (not (regexMatch "^[1-9]$" $digit)) -}}
+{{- fail "config.shipperSsccExtensionDigit must be 1 to 9 (0 is receiving's digit)" -}}
+{{- end -}}
+{{- if not (has (toString .Values.config.ssccCloseGate) (list "off" "on")) -}}
+{{- fail "config.ssccCloseGate must be off or on" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "outbound-shipping.requireRealRuntime" -}}
+{{- include "outbound-shipping.requireShipper" . -}}
 {{- include "outbound-shipping.requireDatabase" . -}}
 {{- include "outbound-shipping.requireKafka" . -}}
 {{- include "outbound-shipping.requireConsumerGroups" . -}}

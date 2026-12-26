@@ -7,7 +7,8 @@
 # in internal/adapters/outbound. The only invocation technology is event.publish,
 # through the transactional outbox drained by the cmd/api relay.
 # The MCP server (cmd/mcp) is read-only (tools loads_at_risk, missed_loads,
-# get_load, list_loads, get_bill_of_lading, audit_load, get_closure_checklist)
+# get_load, list_loads, get_bill_of_lading, audit_load, get_closure_checklist,
+# list_despatch_advices)
 # and raises no event; the A2A agent (cmd/a2a, ADR 0013, 0014) is read-only
 # too, serves two skills (shipment_status L2, cutoff_risk L1) and calls no peer.
 apiVersion: warehouse/interactions/v1
@@ -484,6 +485,70 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: voidBillOfLading, actor: human:load-supervisor }
       purpose: Analytics copy of BillOfLadingVoided for this service's own projector (load board and adherence read models).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-despatch-advice-issued
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.despatchadvice.DespatchAdviceIssued }
+    business:
+      capability: shipping.despatch-advice
+      process: despatch-advice
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Tell the receiver side what left, shipping unit by shipping unit, after the departure (ADR 0019).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: complete-despatch-advices-publish-despatch-advice-issued
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.despatchadvice.DespatchAdviceIssued }
+    business:
+      capability: shipping.despatch-advice
+      process: despatch-advice
+      useCase: CompleteDespatchAdvices
+      triggers:
+        - { kind: api, via: rest, ref: completeDespatchAdvices, actor: human:load-supervisor }
+      purpose: Tell the receiver side what left, shipping unit by shipping unit, after the departure (ADR 0019).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: on-departure-publish-despatch-advice-issued-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.despatchadvice.DespatchAdviceIssued }
+    business:
+      capability: shipping.despatch-advice
+      process: despatch-advice
+      useCase: OnDeparture
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDeparted, actor: system }
+      purpose: Analytics copy of DespatchAdviceIssued on this service's own stream.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: complete-despatch-advices-publish-despatch-advice-issued-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.despatchadvice.DespatchAdviceIssued }
+    business:
+      capability: shipping.despatch-advice
+      process: despatch-advice
+      useCase: CompleteDespatchAdvices
+      triggers:
+        - { kind: api, via: rest, ref: completeDespatchAdvices, actor: human:load-supervisor }
+      purpose: Analytics copy of DespatchAdviceIssued on this service's own stream.
       criticality: best-effort
       onFailure: outbox-retry
 

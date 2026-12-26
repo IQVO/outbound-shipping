@@ -33,7 +33,7 @@ var writeVerbs = map[string]bool{
 }
 
 // wantTools is the complete, expected read-only tool set.
-var wantTools = []string{"audit_load", "get_bill_of_lading", "get_closure_checklist", "get_load", "list_loads", "loads_at_risk", "missed_loads"}
+var wantTools = []string{"audit_load", "get_bill_of_lading", "get_closure_checklist", "get_load", "list_despatch_advices", "list_loads", "loads_at_risk", "missed_loads"}
 
 // wantAuthority is the level a tool declares when it is not L1: audit_load
 // recommends (L2, ADR 0014).

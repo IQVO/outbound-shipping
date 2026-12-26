@@ -34,6 +34,9 @@ type packageManifestedData struct {
 	SourceOrderID string  `json:"source_order_id"`
 	Cpt           string  `json:"cpt"`
 	WeightG       float64 `json:"weight_g"`
+	// Lines and Container are additive too (FE ADR 0077, ADR 0019).
+	Lines     []manifestLine     `json:"lines"`
+	Container *manifestContainer `json:"container"`
 }
 
 type packageDivertedData struct {
@@ -67,6 +70,8 @@ func FulfillmentHandlers(uc FulfillmentUseCases, logger *slog.Logger) map[string
 					Cutoff:        parseInstant(d.Cpt),
 					WeightG:       d.WeightG,
 					ManifestedAt:  at,
+					Lines:         toLines(d.Lines),
+					Container:     toContainer(d.Container),
 				})
 			})
 		},
