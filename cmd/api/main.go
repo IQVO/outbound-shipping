@@ -41,6 +41,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/telemetry"
 )
 
@@ -49,7 +51,7 @@ const shutdownTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("api exited with error", "error", err)
+		slog.Error("api exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }

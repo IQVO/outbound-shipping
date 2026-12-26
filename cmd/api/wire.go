@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/outbound-shipping/internal/adapters/inbound/http"
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/events"
 	outboundkafka "github.com/claudioed/outbound-shipping/internal/adapters/outbound/kafka"
@@ -180,7 +182,7 @@ func buildHTTPServer(d httpDeps) *inboundhttp.Server {
 func (a *application) close() {
 	if a.relaySink != nil {
 		if err := a.relaySink.Close(); err != nil {
-			a.logger.Error("kafka relay sink close failed", "error", err)
+			a.logger.Error("kafka relay sink close failed", "error", errdesc.Describe(err))
 		}
 	}
 	if a.pool != nil {

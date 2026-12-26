@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/outbound-shipping/internal/application/errdesc"
+
 	"github.com/claudioed/outbound-shipping/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/outbound-shipping/internal/application/ports"
 )
@@ -34,7 +36,7 @@ func startTelemetry(logger *slog.Logger, cfg config) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdownTelemetry(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Describe(err))
 		}
 	}, nil
 }
@@ -46,7 +48,7 @@ func startTelemetry(logger *slog.Logger, cfg config) (func(), error) {
 func loadMetrics(logger *slog.Logger) ports.LoadMetrics {
 	m, err := telemetry.NewLoadMetrics()
 	if err != nil {
-		logger.Warn("load metrics unavailable; the outbound.loads.closures counter is off", "error", err)
+		logger.Warn("load metrics unavailable; the outbound.loads.closures counter is off", "error", errdesc.Describe(err))
 		return nil
 	}
 	return m
