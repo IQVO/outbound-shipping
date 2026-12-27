@@ -28,7 +28,8 @@ everything=("${base[@]}"
   --set config.outboxIntervalMs=500 --set config.outboxBatch=50
   --set config.outboxMaxAttempts=5
   --set-string config.shipperGs1CompanyPrefix=4012345 --set-string config.shipperSsccExtensionDigit=2
-  --set-string config.ssccCloseGate=on)
+  --set-string config.ssccCloseGate=on
+  --set-string config.productConsumerGroup=outbound-shipping-product)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
