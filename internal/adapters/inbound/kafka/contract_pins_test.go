@@ -27,6 +27,7 @@ const (
 	cptPin         = "../../../../contracts/process-path-management.asyncapi.yaml"
 	layoutPin      = "../../../../contracts/facility-layout.asyncapi.yaml"
 	selfPin        = "../../../../contracts/outbound-shipping.asyncapi.yaml"
+	ownSpec        = "../../../../apis/asyncapi.yaml"
 
 	selfEventsChannel    = "warehouse.outbound-shipping.events"
 	selfAnalyticsChannel = "warehouse.outbound-shipping.analytics"

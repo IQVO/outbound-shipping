@@ -114,7 +114,13 @@ func buildDeps(databaseURL string) (inboundmcp.Deps, func(), error) {
 		Appointments: postgres.NewAppointments(pool),
 		Advices:      postgres.NewDespatchAdvices(pool),
 	}
-	return inboundmcp.Deps{Queries: queries}, pool.Close, nil
+	plans := &usecases.PalletPlanQuery{
+		PalletInputs: usecases.PalletInputs{
+			Pkgs: queries.Pkgs, Instructions: postgres.NewShippingInstructions(pool), Products: postgres.NewProductCopy(pool),
+		},
+		Loads: queries.Loads, Policies: postgres.NewPalletPolicies(pool), Plans: postgres.NewPalletPlans(pool),
+	}
+	return inboundmcp.Deps{Queries: queries, PalletPlans: plans}, pool.Close, nil
 }
 
 // addrOr defaults the listen address.

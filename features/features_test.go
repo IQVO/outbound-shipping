@@ -11,6 +11,7 @@
 package features_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -109,6 +110,9 @@ type service struct {
 	assignSSCC *usecases.AssignSSCC
 	lookup     usecases.ReceiverLookup
 
+	// Pallet build plans (ADR 0020).
+	productFacts *usecases.ApplyProductFacts
+
 	// The remaining use cases and the REST router the documentation-derived
 	// rules (features/*_rules.feature) drive: the same wiring cmd/api builds.
 	unload    *usecases.UnloadPackage
@@ -135,7 +139,8 @@ func newService() *service {
 	rec := memory.NewOutboxRecorder()
 	departures := memory.NewDepartures()
 	shipping := memory.NewShipping()
-	uow := memory.NewUnitOfWork(copies, processed, rec, departures, shipping)
+	pallets := memory.NewPallets()
+	uow := memory.NewUnitOfWork(copies, processed, rec, departures, shipping, pallets)
 	sink := events.NewSink(rec)
 	clock := clockStub{t: bddDock}
 	ids := &seqIDs{}
@@ -171,6 +176,13 @@ func newService() *service {
 	s.server.Profiles = &usecases.ReceiverProfiles{Profiles: shipping.Profiles()}
 	s.server.Instructions = &usecases.PutShippingInstructions{UoW: uow, Instructions: shipping.Instructions(), Shipments: pkgs}
 	s.server.Despatch = &usecases.CompleteDespatchAdvices{UoW: uow, Loads: loads, Pkgs: pkgs, Issuer: confirmer.Despatch, Clock: clock}
+	s.productFacts = &usecases.ApplyProductFacts{Intake: intake, Products: pallets}
+	inputs := usecases.PalletInputs{Pkgs: pkgs, Instructions: shipping.Instructions(), Products: pallets}
+	s.server.PalletPolicy = &usecases.PutPalletPolicy{Policies: pallets.Policies()}
+	s.server.BuildPallets = &usecases.BuildPalletPlan{
+		PalletInputs: inputs, UoW: uow, Loads: loads, Policies: pallets.Policies(), Plans: pallets.Plans(), Sink: sink, Clock: clock,
+	}
+	s.server.PalletPlans = &usecases.PalletPlanQuery{PalletInputs: inputs, Loads: loads, Policies: pallets.Policies(), Plans: pallets.Plans()}
 	return s
 }
 
@@ -218,10 +230,14 @@ type world struct {
 	planned    bool // the first manifestation planned the load (prologue ran)
 	manifested map[string]string
 	nextLines  []shippingpackage.Line // lines of the next manifest
-	ssccs      []string               // SSCCs the assignments returned
-	lastDepart string                 // CloudEvents id of the last applied departure
-	lastInfo   usecases.Departure
-	rules      rulesState // per-scenario state of the documentation-derived rules
+	// nextContainer and nextWeight shape the next manifest's case.
+	nextContainer *shippingpackage.Container
+	nextWeight    float64
+	pallet        palletState
+	ssccs         []string // SSCCs the assignments returned
+	lastDepart    string   // CloudEvents id of the last applied departure
+	lastInfo      usecases.Departure
+	rules         rulesState // per-scenario state of the documentation-derived rules
 }
 
 func newWorld() *world {
@@ -307,8 +323,8 @@ func (w *world) manifest(ctx context.Context, pkg, order string) error {
 	}
 	if _, err := w.svc.expect.Handle(ctx, "fx-man-"+pkg, usecases.Manifest{
 		PackageID: shared.PackageID(pkg), SiteID: "SITE-1", SourceOrderID: order,
-		OrderRef: order + "-w1", Cutoff: bddCutoff, WeightG: 1200, ManifestedAt: bddDock,
-		Lines: w.nextLines,
+		OrderRef: order + "-w1", Cutoff: bddCutoff, WeightG: cmp.Or(w.nextWeight, 1200), ManifestedAt: bddDock,
+		Lines: w.nextLines, Container: w.nextContainer,
 	}); err != nil {
 		return err
 	}
@@ -379,6 +395,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	registerAssertionSteps(sc, w)
 	registerRulesSteps(sc, w)
 	registerShippingSteps(sc, w)
+	registerPalletSteps(sc, w)
 }
 
 func registerSeedSteps(sc *godog.ScenarioContext, w *world) {

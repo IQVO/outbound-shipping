@@ -105,6 +105,10 @@ func mapError(err error) error {
 		return fmt.Errorf("load-not-found: %w", err)
 	case errors.Is(err, repository.ErrPackageNotFound):
 		return fmt.Errorf("package-not-found: %w", err)
+	case errors.Is(err, repository.ErrPalletPlanNotFound):
+		return fmt.Errorf("pallet-plan-not-found: %w", err)
+	case errors.Is(err, repository.ErrPalletPolicyNotFound):
+		return fmt.Errorf("pallet-policy-not-configured: %w", err)
 	case errors.Is(err, repository.ErrBolNotFound):
 		return fmt.Errorf("bol-not-found: %w", err)
 	case errors.Is(err, usecases.ErrInvalidListQuery):

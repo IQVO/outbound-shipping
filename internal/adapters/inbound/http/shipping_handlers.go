@@ -25,12 +25,14 @@ type receiverProfileResponse struct {
 }
 
 type shippingInstructionsRequest struct {
-	ReceiverGLN string `json:"receiver_gln"`
+	ReceiverGLN  string `json:"receiver_gln"`
+	StopSequence *int   `json:"stop_sequence,omitempty"`
 }
 
 type shippingInstructionsResponse struct {
 	SourceOrderID string `json:"source_order_id"`
 	ReceiverGLN   string `json:"receiver_gln"`
+	StopSequence  int    `json:"stop_sequence,omitempty"`
 }
 
 type ssccResponse struct {
@@ -131,12 +133,12 @@ func (s *Server) handlePutShippingInstructions(w http.ResponseWriter, r *http.Re
 		writeError(w, r, err)
 		return
 	}
-	in, err := s.Instructions.Handle(r.Context(), chi.URLParam(r, "sourceOrderId"), req.ReceiverGLN)
+	in, err := s.Instructions.Handle(r.Context(), chi.URLParam(r, "sourceOrderId"), req.ReceiverGLN, req.StopSequence)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, shippingInstructionsResponse{SourceOrderID: in.SourceOrderID, ReceiverGLN: in.ReceiverGLN})
+	writeJSON(w, http.StatusOK, shippingInstructionsResponse{SourceOrderID: in.SourceOrderID, ReceiverGLN: in.ReceiverGLN, StopSequence: in.StopSequence})
 }
 
 // handleListDespatchAdvices is GET /loads/{loadId}/despatch-advices.

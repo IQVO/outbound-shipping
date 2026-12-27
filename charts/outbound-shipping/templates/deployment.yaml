@@ -63,6 +63,10 @@ spec:
               value: {{ .Values.config.addr | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
+            {{- if ne (toString .Values.config.productConsumerGroup) "" }}
+            - name: PRODUCT_CONSUMER_GROUP
+              value: {{ .Values.config.productConsumerGroup | quote }}
+            {{- end }}
             {{- if ne (toString .Values.config.shipperGs1CompanyPrefix) "" }}
             - name: SHIPPER_GS1_COMPANY_PREFIX
               value: {{ .Values.config.shipperGs1CompanyPrefix | quote }}

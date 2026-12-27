@@ -43,8 +43,11 @@ type PutShippingInstructions struct {
 }
 
 // Handle records the order's receiver, refusing once the order has shipped.
-func (uc *PutShippingInstructions) Handle(ctx context.Context, sourceOrderID, receiverGLN string) (receiverprofile.Instruction, error) {
+func (uc *PutShippingInstructions) Handle(ctx context.Context, sourceOrderID, receiverGLN string, stop *int) (receiverprofile.Instruction, error) {
 	in, err := receiverprofile.NewInstruction(sourceOrderID, receiverGLN)
+	if err == nil {
+		in, err = in.WithStop(stop)
+	}
 	if err != nil {
 		return receiverprofile.Instruction{}, err
 	}

@@ -8,7 +8,7 @@
 # through the transactional outbox drained by the cmd/api relay.
 # The MCP server (cmd/mcp) is read-only (tools loads_at_risk, missed_loads,
 # get_load, list_loads, get_bill_of_lading, audit_load, get_closure_checklist,
-# list_despatch_advices)
+# list_despatch_advices, get_pallet_plan)
 # and raises no event; the A2A agent (cmd/a2a, ADR 0013, 0014) is read-only
 # too, serves two skills (shipment_status L2, cutoff_risk L1) and calls no peer.
 apiVersion: warehouse/interactions/v1
@@ -551,6 +551,38 @@ interactions:
       purpose: Analytics copy of DespatchAdviceIssued on this service's own stream.
       criticality: best-effort
       onFailure: outbox-retry
+  - id: build-pallet-plan-publish-pallet-build-planned
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      effect: write
+      event: { channel: warehouse.outbound-shipping.events, type: com.warehouse.wms.outbound-shipping.palletbuildplan.PalletBuildPlanned }
+    business:
+      capability: shipping.pallet-planning
+      process: pallet-planning
+      useCase: BuildPalletPlan
+      triggers:
+        - { kind: api, via: rest, ref: buildPalletPlan, actor: human:load-supervisor }
+      purpose: Announce the advisory pallet build plan of a load (ADR 0020).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: build-pallet-plan-publish-pallet-build-planned-analytics
+    technology: event.publish
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingAnalytics
+      effect: write
+      event: { channel: warehouse.outbound-shipping.analytics, type: com.warehouse.wms.outbound-shipping.palletbuildplan.PalletBuildPlanned }
+    business:
+      capability: shipping.pallet-planning
+      process: pallet-planning
+      useCase: BuildPalletPlan
+      triggers:
+        - { kind: api, via: rest, ref: buildPalletPlan, actor: human:load-supervisor }
+      purpose: Announce the advisory pallet build plan of a load (ADR 0020).
+      criticality: best-effort
+      onFailure: outbox-retry
 
 subscriptions:
   - id: consume-fulfillment-execution-package-events
@@ -627,3 +659,20 @@ subscriptions:
       process: ship-confirm-on-departure
       useCases: [DockTrailer, RecordDoorWork, OnDeparture]
       purpose: Attach the docked trailer and start loading, record door-work completion, and confirm the shipment (or flag missed packages) on the trailer's physical departure.
+  - id: consume-product-master-product-facts
+    operation:
+      asset: product-master/asyncapi
+      id: receiveProductEvents
+      consumerOperation: consumeProductFacts
+      event:
+        channel: warehouse.product-master.events
+        types:
+          - com.warehouse.wms.product-master.product.ProductPackLevelDeclared
+          - com.warehouse.wms.product-master.product.ProductPackLevelRetired
+          - com.warehouse.wms.product-master.product.ProductStackingDeclared
+          - com.warehouse.wms.product-master.product.ProductClassified
+    business:
+      capability: shipping.pallet-planning
+      process: product-facts-sync
+      useCases: [ApplyProductFacts]
+      purpose: Keep the local copy of pack levels, stacking and classification the pallet planner reads (only with PRODUCT_CONSUMER_GROUP set).

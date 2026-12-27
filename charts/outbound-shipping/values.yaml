@@ -170,6 +170,9 @@ config:
   shipperGs1CompanyPrefix: ""        # SHIPPER_GS1_COMPANY_PREFIX
   shipperSsccExtensionDigit: ""      # SHIPPER_SSCC_EXTENSION_DIGIT: 1-9 (binary default 1; 0 is receiving's)
   ssccCloseGate: "off"               # SSCC_CLOSE_GATE: off | on
+  # Pallet planning (ADR 0020): PRODUCT_CONSUMER_GROUP. Empty (the default) =
+  # the product-master consumer is not started and nothing is rendered.
+  productConsumerGroup: ""
   # Sleep, in seconds, run by the api container's preStop hook before SIGTERM:
   # the binary flips /readyz and closes the listener with no drain delay of
   # its own, so this gives the endpoint controller time to drop the pod from

@@ -96,6 +96,10 @@ body it is `409 idempotency-key-reused` (`TestARetryableLoserOfARaceAnswersWhatT
 | `receiver-profile-not-found` | RETRYABLE | 404 | a profile can be put later (ADR 0019) |
 | `shipping-instructions-frozen` | FINAL | 409 | a shipped package never un-ships (ADR 0019) |
 | `shipping-unit-label-missing` | RETRYABLE | 409 | the SSCC can be assigned (ADR 0019) |
+| `pallet-policy-not-configured` | RETRYABLE | 409 | a policy can be put later (ADR 0020) |
+| `invalid-pallet-policy` | FINAL | 400 | a function of the request alone (ADR 0020) |
+| `pallet-plan-not-found` | RETRYABLE | 404 | a plan can be built later (ADR 0020) |
+| `invalid-stop-sequence` | FINAL | 400 | a function of the request alone (ADR 0020) |
 | `concurrent-modification` | RETRYABLE | 409 | the optimistic lock was lost (`package_repo.go` `Save`, `load_repo.go`, `copies_repo.go`); nothing committed |
 | `internal-error` | RETRYABLE | 500 | a 5xx is never stored |
 | `dependency-unavailable` | RETRYABLE | 503 | the `/readyz` answer, no keyed route; a 5xx is never stored |

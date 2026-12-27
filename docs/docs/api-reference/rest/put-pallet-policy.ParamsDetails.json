@@ -1,0 +1,1 @@
+{"parameters":[{"name":"siteId","in":"path","required":true,"description":"facility-layout site code.","schema":{"type":"string","minLength":1,"examples":["SITE-1"],"title":"SiteId"}}]}

@@ -42,6 +42,27 @@ func NewProfile(gln string, adviceRequired bool, labelFormat string) (Profile, e
 type Instruction struct {
 	SourceOrderID string
 	ReceiverGLN   string
+	// StopSequence is the order's typed stop on a multi-stop load (ADR 0020);
+	// 0 means none was typed.
+	StopSequence int
+}
+
+// MaxStopSequence bounds a typed stop sequence.
+const MaxStopSequence = 9999
+
+// ErrInvalidStopSequence: a typed stop sequence outside 1..MaxStopSequence.
+var ErrInvalidStopSequence = errors.New("receiverprofile: invalid stop sequence")
+
+// WithStop returns i with the typed stop sequence; nil leaves it absent.
+func (i Instruction) WithStop(stop *int) (Instruction, error) {
+	if stop == nil {
+		return i, nil
+	}
+	if *stop < 1 || *stop > MaxStopSequence {
+		return Instruction{}, ErrInvalidStopSequence
+	}
+	i.StopSequence = *stop
+	return i, nil
 }
 
 // NewInstruction validates the order id and the GLN.

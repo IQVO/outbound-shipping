@@ -11,6 +11,7 @@ import (
 	"github.com/claudioed/outbound-shipping/internal/domain/billoflading"
 	"github.com/claudioed/outbound-shipping/internal/domain/despatchadvice"
 	"github.com/claudioed/outbound-shipping/internal/domain/outboundload"
+	"github.com/claudioed/outbound-shipping/internal/domain/palletplan"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
 	"github.com/claudioed/outbound-shipping/internal/domain/shippingpackage"
 )
@@ -209,6 +210,8 @@ type EventSink interface {
 	PublishBolEvents(ctx context.Context, events ...billoflading.Event) error
 	// PublishDespatchEvents enqueues the facts a DespatchAdvice raised.
 	PublishDespatchEvents(ctx context.Context, events ...despatchadvice.Issued) error
+	// PublishPalletPlanEvents enqueues the pallet build plans built.
+	PublishPalletPlanEvents(ctx context.Context, events ...palletplan.Planned) error
 }
 
 // ProcessedEvents is the inbound-consumer idempotency guard (the inbox).

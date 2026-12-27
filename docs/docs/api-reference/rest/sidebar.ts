@@ -8,6 +8,34 @@ const sidebar: SidebarsConfig = {
     },
     {
       type: "category",
+      label: "Pallets",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/pallets",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/put-pallet-policy",
+          label: "Set a site's pallet policy",
+          className: "api-method put",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/build-pallet-plan",
+          label: "Build the pallet plan of a load",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/get-latest-pallet-plan",
+          label: "Read the latest pallet plan of a load",
+          className: "api-method get",
+        },
+      ],
+    },
+    {
+      type: "category",
       label: "Packages",
       link: {
         type: "doc",

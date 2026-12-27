@@ -23,7 +23,7 @@ type worker struct {
 	closer io.Closer
 }
 
-// startConsumers starts the six Kafka consumers: fulfillment (PackageManifested,
+// startConsumers starts the six Kafka consumers (and, with PRODUCT_CONSUMER_GROUP, the product one): fulfillment (PackageManifested,
 // PackageDiverted), dock scheduling (DockAppointmentBooked), yard (TrailerDocked,
 // DoorWorkCompleted, TrailerDeparted), cpt, layout and this service's own
 // analytics stream feeding the LoadBoardView projector. Kafka is dialled
@@ -41,7 +41,7 @@ func startConsumers(cfg config, logger *slog.Logger, uc wiredPolicies) []*worker
 		return w
 	}
 	g := cfg.Groups
-	return []*worker{
+	workers := []*worker{
 		new("fulfillment", inboundkafka.NewFulfillmentConsumer(cfg.Brokers, g["FULFILLMENT_CONSUMER_GROUP"],
 			inboundkafka.FulfillmentUseCases{Expect: uc.expect, Divert: uc.divert}, logger)),
 		new("dock", inboundkafka.NewDockConsumer(cfg.Brokers, g["DOCK_CONSUMER_GROUP"],
@@ -55,6 +55,11 @@ func startConsumers(cfg config, logger *slog.Logger, uc wiredPolicies) []*worker
 		new("analytics", inboundkafka.NewAnalyticsConsumer(cfg.Brokers, g["ANALYTICS_CONSUMER_GROUP"],
 			inboundkafka.ProjectorUseCases{Project: uc.project}, logger)),
 	}
+	if cfg.ProductGroup != "" {
+		workers = append(workers, new("product", inboundkafka.NewProductConsumer(cfg.Brokers, cfg.ProductGroup,
+			inboundkafka.ProductUseCases{Apply: uc.applyProduct}, logger)))
+	}
+	return workers
 }
 
 // startRelay starts the transactional-outbox relay: the only path events
