@@ -474,10 +474,10 @@ func TestOutboundLoadLifecyclePropCoverage(t *testing.T) {
 		[]string{string(StatePlanned), string(StateLoading), string(StateClosed), string(StateShipConfirmed), string(StateCancelled), "door", "shortShipped"})
 }
 
-// TestPlanRefusesDuplicateOpenKey: Plan refuses exactly when the cutoff key is among the open
+// TestPropPlanRefusesDuplicateOpenKey: Plan refuses exactly when the cutoff key is among the open
 // keys (ErrDuplicateOpenLoad) and otherwise the load starts PLANNED at version 1 with the key it
 // was planned for.
-func TestPlanRefusesDuplicateOpenKey(t *testing.T) {
+func TestPropPlanRefusesDuplicateOpenKey(t *testing.T) {
 	keys := rapid.Custom(func(t *rapid.T) LoadKey {
 		return LoadKey{
 			Site:          rapid.SampledFrom([]shared.SiteID{"S1", "S2"}).Draw(t, "site"),
