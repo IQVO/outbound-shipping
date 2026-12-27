@@ -59,6 +59,10 @@ tags:
       reopen, cancel, read.
   - name: Bills of lading
     description: The shipping document of one confirmed load; one per load in v1 (ADR 0001).
+  - name: Shipping units
+    description: SSCC identity and the despatch advice (ADR 0019).
+  - name: Receivers
+    description: Receiver profiles and shipping instructions, keyed by GLN (ADR 0019).
   - name: Sweeps
     description: Scheduled commands (cron) — the missed-load sweep at cutoff.
   - name: Reports
@@ -488,6 +492,184 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /packages/{packageId}/sscc-assignments:
+    parameters:
+      - name: packageId
+        in: path
+        required: true
+        description: The manifested package id.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      operationId: assignPackageSscc
+      summary: Assign the SSCC of a package
+      description: |
+        Gives the package its 18-digit SSCC (ADR 0019), once: a second call returns the
+        same code. Needs `SHIPPER_GS1_COMPANY_PREFIX` (no default).
+      tags: [Shipping units]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The package SSCC.
+          headers:
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsccAssignment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/PackageNotFound'
+        '409':
+          $ref: '#/components/responses/SsccConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /receiver-profiles/{gln}:
+    parameters:
+      - name: gln
+        in: path
+        required: true
+        description: The receiver GLN (13 digits with check digit).
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    get:
+      operationId: getReceiverProfile
+      summary: Read a receiver profile
+      description: |
+        What the receiver with this GLN requires (ADR 0019).
+      tags: [Receivers]
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiverProfile'
+        '400':
+          $ref: '#/components/responses/InvalidGln'
+        '404':
+          $ref: '#/components/responses/ReceiverProfileNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: putReceiverProfile
+      summary: Create or replace a receiver profile
+      description: |
+        States whether the receiver requires a despatch advice. No name, address or contact
+        data is held.
+      tags: [Receivers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiverProfileRequest'
+      responses:
+        '200':
+          description: The stored profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiverProfile'
+        '400':
+          $ref: '#/components/responses/InvalidGln'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /orders/{sourceOrderId}/shipping-instructions:
+    parameters:
+      - name: sourceOrderId
+        in: path
+        required: true
+        description: The order-management order id.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    put:
+      operationId: putShippingInstructions
+      summary: Name the receiver of a source order
+      description: |
+        Allowed before the manifest arrives; refused once a package of the order has shipped.
+      tags: [Receivers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShippingInstructionsRequest'
+      responses:
+        '200':
+          description: The stored instruction.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShippingInstructions'
+        '400':
+          $ref: '#/components/responses/InvalidGln'
+        '409':
+          $ref: '#/components/responses/ShippingInstructionsFrozen'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loads/{loadId}/despatch-advices:
+    parameters:
+      - $ref: '#/components/parameters/LoadId'
+    get:
+      operationId: listDespatchAdvices
+      summary: List the despatch advices of a load
+      description: |
+        One per receiver that requires one, ordered by GLN. An INCOMPLETE advice names the
+        packages missing an SSCC or lines and published nothing.
+      tags: [Shipping units]
+      x-pagination-exempt: view
+      responses:
+        '200':
+          description: The advices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DespatchAdviceList'
+        '404':
+          $ref: '#/components/responses/LoadNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: completeDespatchAdvices
+      summary: Complete the incomplete despatch advices of a load
+      description: |
+        Re-evaluates the INCOMPLETE advices of a SHIP_CONFIRMED load (after SSCCs were
+        assigned) and publishes the ones that are now complete.
+      tags: [Shipping units]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Every advice of the load afterwards.
+          headers:
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DespatchAdviceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/LoadNotFound'
+        '409':
+          $ref: '#/components/responses/LoadConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /reports/load-adherence:
     get:
       operationId: getLoadAdherenceReport
@@ -660,6 +842,30 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    SsccConflict:
+      description: "`sscc-prefix-not-configured`, `sscc-serial-exhausted`, `package-state` (short-shipped), `concurrent-modification` or `idempotency-key-reused`."
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidGln:
+      description: "`invalid-gln`, or `bad-request` for a malformed body."
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ReceiverProfileNotFound:
+      description: No profile for this GLN (`receiver-profile-not-found`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ShippingInstructionsFrozen:
+      description: The order has shipped (`shipping-instructions-frozen`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     PackageConflict:
       description: |
         Package refusal: `already-shipped` (unload after ship-confirm),
@@ -673,7 +879,8 @@ components:
       description: |
         Load refusal: `packages-outstanding`, `trailer-not-docked`,
         `load-not-closed`, `load-confirmed`, `duplicate-open-load`,
-        `load-state`, `load-has-packages` (cancel of a `PLANNED` load that
+        `load-state`, `shipping-unit-label-missing` (close, SSCC_CLOSE_GATE=on
+        only), `load-has-packages` (cancel of a `PLANNED` load that
         has packages), or `idempotency-key-reused`.
       content:
         application/problem+json:
@@ -736,6 +943,84 @@ components:
     BolState:
       type: string
       enum: [ISSUED, VOIDED]
+    SsccAssignment:
+      type: object
+      required: [package_id, sscc, human_readable, gs1_element_string]
+      properties:
+        package_id: {type: string}
+        sscc: {type: string, pattern: '^[0-9]{18}$'}
+        human_readable: {type: string, examples: ['(00)140123450000000012']}
+        gs1_element_string: {type: string, description: 'AI 00 followed by the SSCC.'}
+    ReceiverProfileRequest:
+      type: object
+      required: [despatch_advice_required, label_format]
+      properties:
+        despatch_advice_required: {type: boolean}
+        label_format: {type: string, enum: [GS1_128_SSCC]}
+    ReceiverProfile:
+      type: object
+      required: [gln, despatch_advice_required, label_format]
+      properties:
+        gln: {type: string, pattern: '^[0-9]{13}$'}
+        despatch_advice_required: {type: boolean}
+        label_format: {type: string, enum: [GS1_128_SSCC]}
+    ShippingInstructionsRequest:
+      type: object
+      required: [receiver_gln]
+      properties:
+        receiver_gln: {type: string, pattern: '^[0-9]{13}$'}
+    ShippingInstructions:
+      type: object
+      required: [source_order_id, receiver_gln]
+      properties:
+        source_order_id: {type: string}
+        receiver_gln: {type: string}
+    DespatchAdvice:
+      type: object
+      required: [load_id, site_id, receiver_gln, trailer_id, departed_at, status, shipping_units, missing, version]
+      properties:
+        load_id: {type: string}
+        site_id: {type: string}
+        receiver_gln: {type: string}
+        trailer_id: {type: string}
+        departed_at: {type: string, format: date-time}
+        status: {type: string, enum: [ISSUED, INCOMPLETE]}
+        shipping_units:
+          type: array
+          items:
+            type: object
+            required: [sscc, package_id, source_order_id, lines]
+            properties:
+              sscc: {type: string}
+              package_id: {type: string}
+              source_order_id: {type: string}
+              lines:
+                type: array
+                items:
+                  type: object
+                  required: [sku, quantity]
+                  properties:
+                    sku: {type: string}
+                    quantity: {type: integer, minimum: 1}
+        missing:
+          type: array
+          items:
+            type: object
+            required: [package_id, reasons]
+            properties:
+              package_id: {type: string}
+              reasons:
+                type: array
+                items: {type: string, enum: [NO_SSCC, NO_LINES]}
+        version: {type: integer, minimum: 1}
+    DespatchAdviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DespatchAdvice'
     Problem:
       type: object
       required: [type, title, status, code]

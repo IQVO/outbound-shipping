@@ -53,6 +53,9 @@ paths:
   the package's way to the truck; `PackageMissedLoad` is raised once per
   package per cutoff (sweep) or on departure-without-close.
 - `BillOfLadingIssued`, `BillOfLadingVoided` — the shipping document.
+- `DespatchAdviceIssued` — what left for one receiver (ADR 0019): `DespatchAdvice`
+  per (load, GLN), `INCOMPLETE` until every shipped unit has an SSCC and lines;
+  it never blocks ship-confirm.
 
 ## Key use cases (`internal/application/usecases`)
 

@@ -1,6 +1,7 @@
 package shippingpackage
 
 import (
+	"slices"
 	"time"
 
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
@@ -18,6 +19,10 @@ type ExpectInput struct {
 	WorkUnitRef   string
 	WeightG       float64
 	At            time.Time
+	// Lines and Container are the additive PackageManifested members (ADR
+	// 0019); empty and nil when the producer did not know them.
+	Lines     []Line
+	Container *Container
 }
 
 // Expect records a manifested package as EXPECTED at version 1.
@@ -35,6 +40,7 @@ func Expect(in ExpectInput) (*ShippingPackage, error) {
 		id: in.PackageID, site: in.Site, sourceOrderID: in.SourceOrderID,
 		workUnitRef: in.WorkUnitRef, weightG: in.WeightG,
 		state: StateExpected, version: 1,
+		lines: slices.Clone(in.Lines), container: cloneContainer(in.Container),
 	}, nil
 }
 

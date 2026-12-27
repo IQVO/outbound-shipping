@@ -112,6 +112,7 @@ func buildDeps(databaseURL string) (inboundmcp.Deps, func(), error) {
 		// Read side only: Queries holds ports.AppointmentReader, so this
 		// binary can look an appointment up but never save one.
 		Appointments: postgres.NewAppointments(pool),
+		Advices:      postgres.NewDespatchAdvices(pool),
 	}
 	return inboundmcp.Deps{Queries: queries}, pool.Close, nil
 }

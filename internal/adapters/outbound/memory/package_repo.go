@@ -186,7 +186,7 @@ func pkgCopy(p *shippingpackage.ShippingPackage) (*shippingpackage.ShippingPacka
 		WorkUnitRef: p.WorkUnitRef(), WeightG: p.WeightG(),
 		LoadID: p.LoadID(), StagingLoc: p.StagingLocation(),
 		State: p.State(), MissedFlagged: p.MissedFlagged(),
-		Version: p.Version(),
+		Version: p.Version(), SSCC: p.SSCC(), Lines: p.Lines(), Container: p.Container(),
 	})
 }
 

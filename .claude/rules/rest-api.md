@@ -28,6 +28,10 @@ Commands:
 - `POST /loads/{loadId}/cancellations` — CancelLoad (dock supervisor)
 - `POST /bills-of-lading/{bolNumber}/voids` — VoidBillOfLading (supervisor)
 - `POST /missed-load-sweeps` — SweepMissedLoad (cron)
+- `POST /packages/{packageId}/sscc-assignments` — AssignSSCC (ADR 0019)
+- `POST /loads/{loadId}/despatch-advices` — CompleteDespatchAdvices
+- `PUT /receiver-profiles/{gln}` — ReceiverProfiles
+- `PUT /orders/{sourceOrderId}/shipping-instructions` — PutShippingInstructions
 
 Queries:
 
@@ -36,6 +40,8 @@ Queries:
 - `GET /loads/{loadId}/packages` — the load's packages
 - `GET /bills-of-lading/{bolNumber}` — one BOL
 - `GET /reports/load-adherence` — adherence report
+- `GET /loads/{loadId}/despatch-advices` — the load's despatch advices
+- `GET /receiver-profiles/{gln}` — one receiver profile
 
 Every route MUST exist in `apis/openapi.yaml` (api-lint gate) and every
 operation carries a non-empty description.

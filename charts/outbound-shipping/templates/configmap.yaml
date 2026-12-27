@@ -19,6 +19,15 @@ data:
   CPT_CONSUMER_GROUP: {{ .Values.config.cptConsumerGroup | quote }}
   LAYOUT_CONSUMER_GROUP: {{ .Values.config.layoutConsumerGroup | quote }}
   ANALYTICS_CONSUMER_GROUP: {{ .Values.config.analyticsConsumerGroup | quote }}
+  {{- if ne (toString .Values.config.shipperGs1CompanyPrefix) "" }}
+  SHIPPER_GS1_COMPANY_PREFIX: {{ .Values.config.shipperGs1CompanyPrefix | quote }}
+  {{- end }}
+  {{- if ne (toString .Values.config.shipperSsccExtensionDigit) "" }}
+  SHIPPER_SSCC_EXTENSION_DIGIT: {{ .Values.config.shipperSsccExtensionDigit | quote }}
+  {{- end }}
+  {{- if eq (toString .Values.config.ssccCloseGate) "on" }}
+  SSCC_CLOSE_GATE: "on"
+  {{- end }}
   {{- if ne (toString .Values.config.outboxIntervalMs) "" }}
   OUTBOX_INTERVAL_MS: {{ .Values.config.outboxIntervalMs | quote }}
   {{- end }}

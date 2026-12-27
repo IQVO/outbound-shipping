@@ -24,6 +24,9 @@ type ShipConfirmer struct {
 	Copies   ports.AppointmentCopy
 	Sink     ports.EventSink
 	IDs      ports.LoadIDs
+	// Despatch snapshots the despatch advices in the same unit of work
+	// (ADR 0019); nil issues none.
+	Despatch *DespatchIssuer
 }
 
 // Confirm ships a CLOSED load: ShipmentConfirmed with the departure's seal and
@@ -74,6 +77,9 @@ func (c *ShipConfirmer) Confirm(ctx context.Context, load *outboundload.Outbound
 		return false, err
 	}
 	if err := c.Sink.PublishBolEvents(ctx, events...); err != nil {
+		return false, err
+	}
+	if err := c.Despatch.issue(ctx, load, d, pkgs, at); err != nil {
 		return false, err
 	}
 	return true, nil

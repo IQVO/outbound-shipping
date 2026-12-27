@@ -80,6 +80,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	ids := system.RandomIDs{}
 	intake := usecases.Intake{UoW: uow, Processed: processed}
 	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: bols, Copies: appts, Sink: sink, IDs: ids}
+	shipping := newShippingAdapters(pool, sink, confirmer)
 
 	// The consumer policies.
 	expect := &usecases.ExpectPackage{Intake: intake, Loads: loads, Packages: pkgs, Copies: copies, Appointments: appts, Sink: sink, IDs: ids, Clock: clock}
@@ -106,7 +107,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 
 	// The REST commands and the reads (the same Queries the MCP adapter
 	// serves; the projector feeds the board through its own consumer).
-	queries := &usecases.Queries{Loads: loads, Pkgs: pkgs, Bols: bols, Board: board, Clock: clock, Appointments: appts}
+	queries := &usecases.Queries{Loads: loads, Pkgs: pkgs, Bols: bols, Board: board, Clock: clock, Appointments: appts, Advices: shipping.advices}
 	readiness := inboundhttp.NewReadiness(0, 0,
 		inboundhttp.Dependency{Name: "postgres", Check: pool.Ping},
 		inboundhttp.Dependency{Name: "kafka", Check: kafkaCheck(cfg.Brokers)},
@@ -117,6 +118,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 		readiness: readiness, clock: clock, metrics: loadMetrics(logger),
 		departures: departures, confirmer: confirmer,
 	})
+	wireShipping(srv, shippingDeps{adapters: shipping, cfg: cfg.Shipper, uow: uow, loads: loads, pkgs: pkgs, confirmer: confirmer, clock: clock})
 
 	consumers := startConsumers(cfg, logger, policies)
 	purge := startIdempotencyPurge(idemStore, logger)

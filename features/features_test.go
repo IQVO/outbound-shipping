@@ -105,6 +105,10 @@ type service struct {
 	closeCmd *usecases.CloseLoad
 	sweep    *usecases.SweepMissedLoads
 
+	// Shipping units (ADR 0019).
+	assignSSCC *usecases.AssignSSCC
+	lookup     usecases.ReceiverLookup
+
 	// The remaining use cases and the REST router the documentation-derived
 	// rules (features/*_rules.feature) drive: the same wiring cmd/api builds.
 	unload    *usecases.UnloadPackage
@@ -117,6 +121,7 @@ type service struct {
 	board     *memory.BoardStore
 	readiness *inboundhttp.Readiness
 	router    http.Handler
+	server    *inboundhttp.Server
 	depsDown  map[string]bool // dependencies the readiness probe reports unreachable
 }
 
@@ -129,7 +134,8 @@ func newService() *service {
 	processed := memory.NewProcessedEventRepo()
 	rec := memory.NewOutboxRecorder()
 	departures := memory.NewDepartures()
-	uow := memory.NewUnitOfWork(copies, processed, rec, departures)
+	shipping := memory.NewShipping()
+	uow := memory.NewUnitOfWork(copies, processed, rec, departures, shipping)
 	sink := events.NewSink(rec)
 	clock := clockStub{t: bddDock}
 	ids := &seqIDs{}
@@ -149,6 +155,9 @@ func newService() *service {
 	s.book = &usecases.BookAppointment{Intake: intake, Loads: loads, Copies: appts, Sink: sink, Clock: clock}
 	s.dock = &usecases.DockTrailer{Intake: intake, Loads: loads, Sink: sink, Clock: clock}
 	confirmer := &usecases.ShipConfirmer{Loads: loads, Packages: pkgs, Bols: s.bols, Copies: appts, Sink: sink, IDs: ids}
+	s.lookup = usecases.ReceiverLookup{Instructions: shipping.Instructions(), Profiles: shipping.Profiles()}
+	confirmer.Despatch = &usecases.DespatchIssuer{ReceiverLookup: s.lookup, Advices: shipping.Advices(), Sink: sink}
+	s.assignSSCC = &usecases.AssignSSCC{UoW: uow, Pkgs: pkgs, Serials: shipping, Extension: 1}
 	s.depart = &usecases.OnDeparture{Intake: intake, Loads: loads, Packages: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	s.applyCpt = &usecases.ApplyCptSchedule{Intake: intake, Copies: copies}
 	s.applyLay = &usecases.ApplyLayout{Intake: intake, Copies: copies}
@@ -157,6 +166,11 @@ func newService() *service {
 	s.closeCmd = &usecases.CloseLoad{UoW: uow, Loads: loads, Pkgs: pkgs, Departures: departures, Confirmer: confirmer, Sink: sink, Clock: clock}
 	s.sweep = &usecases.SweepMissedLoads{UoW: uow, Pkgs: pkgs, Sink: sink, Clock: clock}
 	s.wireRules(uow, sink, clock, intake)
+	s.queries.Advices = shipping.Advices()
+	s.server.AssignSSCC = s.assignSSCC
+	s.server.Profiles = &usecases.ReceiverProfiles{Profiles: shipping.Profiles()}
+	s.server.Instructions = &usecases.PutShippingInstructions{UoW: uow, Instructions: shipping.Instructions(), Shipments: pkgs}
+	s.server.Despatch = &usecases.CompleteDespatchAdvices{UoW: uow, Loads: loads, Pkgs: pkgs, Issuer: confirmer.Despatch, Clock: clock}
 	return s
 }
 
@@ -188,11 +202,12 @@ func (s *service) wireRules(uow *memory.UnitOfWork, sink *events.Sink, clock clo
 	// answer is inside the TTL, exactly like the real pair (retention,
 	// ADR 0012 addendum).
 	idem := inboundhttp.NewIdempotency(memory.NewIdempotencyStoreWithClock(clock), uow, clock)
-	s.router = inboundhttp.NewRouter(&inboundhttp.Server{
+	s.server = &inboundhttp.Server{
 		Stage: s.stage, Load: s.loadPkg, Unload: s.unload, Close: s.closeCmd,
 		Reopen: s.reopen, Cancel: s.cancel, VoidBol: s.voidBol, Sweep: s.sweep,
 		Queries: s.queries, Idempotency: idem.Middleware, Readiness: s.readiness,
-	}, nil, "outbound-shipping")
+	}
+	s.router = inboundhttp.NewRouter(s.server, nil, "outbound-shipping")
 }
 
 // world is the per-scenario state on top of one wired service.
@@ -202,7 +217,9 @@ type world struct {
 	loadID     shared.LoadID
 	planned    bool // the first manifestation planned the load (prologue ran)
 	manifested map[string]string
-	lastDepart string // CloudEvents id of the last applied departure
+	nextLines  []shippingpackage.Line // lines of the next manifest
+	ssccs      []string               // SSCCs the assignments returned
+	lastDepart string                 // CloudEvents id of the last applied departure
 	lastInfo   usecases.Departure
 	rules      rulesState // per-scenario state of the documentation-derived rules
 }
@@ -291,6 +308,7 @@ func (w *world) manifest(ctx context.Context, pkg, order string) error {
 	if _, err := w.svc.expect.Handle(ctx, "fx-man-"+pkg, usecases.Manifest{
 		PackageID: shared.PackageID(pkg), SiteID: "SITE-1", SourceOrderID: order,
 		OrderRef: order + "-w1", Cutoff: bddCutoff, WeightG: 1200, ManifestedAt: bddDock,
+		Lines: w.nextLines,
 	}); err != nil {
 		return err
 	}
@@ -360,6 +378,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	registerDepartureSteps(sc, w)
 	registerAssertionSteps(sc, w)
 	registerRulesSteps(sc, w)
+	registerShippingSteps(sc, w)
 }
 
 func registerSeedSteps(sc *godog.ScenarioContext, w *world) {

@@ -26,6 +26,8 @@ type Queries struct {
 	// Appointments is the read side of the appointment copy; only AuditLoad
 	// and ClosureChecklist (docs/adr/0014) need it.
 	Appointments ports.AppointmentReader
+	// Advices is the read side of the despatch advices (docs/adr/0019).
+	Advices ports.DespatchAdviceReader
 }
 
 // DefaultPageLimit and MaxPageLimit are the fleet pagination bounds (R7).

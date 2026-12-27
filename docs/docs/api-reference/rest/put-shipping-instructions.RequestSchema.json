@@ -1,0 +1,1 @@
+{"title":"Body","body":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["receiver_gln"],"properties":{"receiver_gln":{"type":"string","pattern":"^[0-9]{13}$"}},"title":"ShippingInstructionsRequest"}}}}}

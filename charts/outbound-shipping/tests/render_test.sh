@@ -26,7 +26,9 @@ everything=("${base[@]}"
   --set kongPlugins.cors.enabled=true --set kongPlugins.prometheus.enabled=true
   --set kongPlugins.opentelemetry.enabled=true
   --set config.outboxIntervalMs=500 --set config.outboxBatch=50
-  --set config.outboxMaxAttempts=5)
+  --set config.outboxMaxAttempts=5
+  --set-string config.shipperGs1CompanyPrefix=4012345 --set-string config.shipperSsccExtensionDigit=2
+  --set-string config.ssccCloseGate=on)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -75,6 +77,23 @@ tuned_dep="$(render "${everything[@]}" --show-only templates/deployment.yaml)"
 for kv in OUTBOX_INTERVAL_MS=500 OUTBOX_BATCH=50 OUTBOX_MAX_ATTEMPTS=5; do
   grep -q "^  ${kv%%=*}: \"${kv#*=}\"" <<<"$tuned_cm" || fail "${kv%%=*} is not rendered into the ConfigMap"
   [[ "$(env_value "$tuned_dep" "${kv%%=*}")" == "${kv#*=}" ]] || fail "${kv%%=*} is not rendered into the Deployment"
+done
+
+# The SSCC settings (ADR 0019): nothing renders by default (the company prefix
+# has no default and the close gate is off), they render into both when set,
+# and a malformed value refuses.
+for v in SHIPPER_GS1_COMPANY_PREFIX SHIPPER_SSCC_EXTENSION_DIGIT SSCC_CLOSE_GATE; do
+  if grep -q "$v" <<<"$api_deployment$configmap"; then fail "$v must not render by default"; fi
+done
+sscc=(--set-string config.shipperGs1CompanyPrefix=4012345 --set-string config.shipperSsccExtensionDigit=2 --set-string config.ssccCloseGate=on)
+sscc_cm="$(render "${base[@]}" "${sscc[@]}" --show-only templates/configmap.yaml)"
+sscc_dep="$(render "${base[@]}" "${sscc[@]}" --show-only templates/deployment.yaml)"
+for kv in SHIPPER_GS1_COMPANY_PREFIX=4012345 SHIPPER_SSCC_EXTENSION_DIGIT=2 SSCC_CLOSE_GATE=on; do
+  grep -q "^  ${kv%%=*}: \"${kv#*=}\"" <<<"$sscc_cm" || fail "${kv%%=*} is not rendered into the ConfigMap"
+  [[ "$(env_value "$sscc_dep" "${kv%%=*}")" == "${kv#*=}" ]] || fail "${kv%%=*} is not rendered into the Deployment"
+done
+for bad in shipperGs1CompanyPrefix=123456 shipperGs1CompanyPrefix=40123x5 shipperSsccExtensionDigit=0 ssccCloseGate=yes; do
+  if render "${base[@]}" --set-string "config.$bad" >/dev/null 2>&1; then fail "config.$bad must refuse to render"; fi
 done
 
 # --- the mcp component ---------------------------------------------------------

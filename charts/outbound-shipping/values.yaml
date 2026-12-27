@@ -164,6 +164,12 @@ config:
   # warehouse.outbound-shipping.analytics stream for the LoadBoardView
   # projector (there is no separate projector binary).
   analyticsConsumerGroup: "outbound-shipping-analytics"
+  # SSCC identity (ADR 0019). The company prefix has NO default: while empty,
+  # SSCC assignment answers 409 sscc-prefix-not-configured and nothing else
+  # changes. 7 to 10 digits; the chart refuses anything else.
+  shipperGs1CompanyPrefix: ""        # SHIPPER_GS1_COMPANY_PREFIX
+  shipperSsccExtensionDigit: ""      # SHIPPER_SSCC_EXTENSION_DIGIT: 1-9 (binary default 1; 0 is receiving's)
+  ssccCloseGate: "off"               # SSCC_CLOSE_GATE: off | on
   # Sleep, in seconds, run by the api container's preStop hook before SIGTERM:
   # the binary flips /readyz and closes the listener with no drain delay of
   # its own, so this gives the endpoint controller time to drop the pod from

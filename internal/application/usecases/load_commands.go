@@ -31,6 +31,8 @@ type CloseLoad struct {
 	Confirmer  *ShipConfirmer
 	Sink       ports.EventSink
 	Clock      ports.Clock
+	// Gate is the SSCC close gate (ADR 0019); nil (the default) is off.
+	Gate *LabelGate
 }
 
 // Handle closes the load, recording shortShips.
@@ -54,6 +56,9 @@ func (uc *CloseLoad) Handle(ctx context.Context, loadID shared.LoadID, shortShip
 		}
 		short, outstanding, loaded, err := uc.applyShortShips(ctx, pkgs, shortShips)
 		if err != nil {
+			return err
+		}
+		if err := uc.Gate.check(ctx, pkgs); err != nil {
 			return err
 		}
 		if err := l.CloseLoad(outboundload.CloseInput{

@@ -469,6 +469,121 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
+    "description": "The despatch advices of one outbound load, one per receiver that requires one, as GET /loads/{loadId}/despatch-advices returns them: receiver GLN, status (ISSUED or INCOMPLETE), departure instant, shipping units (SSCC, package, source order) and, when incomplete, the packages missing an SSCC or lines. Read-only; fails with load-not-found for an unknown id and invalid-load-id for a blank one.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "load_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "load_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_despatch_advices",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "departed_at": {
+                "type": "string"
+              },
+              "missing": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "package_id": {
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "package_id",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "receiver_gln": {
+                "type": "string"
+              },
+              "shipping_units": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "package_id": {
+                      "type": "string"
+                    },
+                    "source_order_id": {
+                      "type": "string"
+                    },
+                    "sscc": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sscc",
+                    "package_id",
+                    "source_order_id"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "receiver_gln",
+              "status",
+              "departed_at",
+              "shipping_units",
+              "missing"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
     "description": "One page of outbound loads, newest first, as GET /loads returns it: optionally narrowed by site_id, state and operating_date (YYYY-MM-DD), with a limit (default 50, max 200) and the next_cursor of the previous page. next_cursor is absent on the last page. Read-only; fails with invalid-parameter for an unknown state or a malformed date and invalid-limit for a limit outside 1 to 200.",
     "inputSchema": {
       "additionalProperties": false,

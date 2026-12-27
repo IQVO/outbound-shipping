@@ -26,6 +26,9 @@ Integer variables of `cmd/api` are read with one rule: a value that is not a num
 | `CPT_CONSUMER_GROUP` | none | yes | Consumer group of the process-path-management cutoff consumer (`warehouse.process-path-management.events`). |
 | `LAYOUT_CONSUMER_GROUP` | none | yes | Consumer group of the facility-layout consumer (`warehouse.facility.events`). |
 | `ANALYTICS_CONSUMER_GROUP` | none | yes | Consumer group of the service's own projector consumer (`warehouse.outbound-shipping.analytics`). |
+| `SHIPPER_GS1_COMPANY_PREFIX` | none | no | GS1 company prefix (7 to 10 digits) the SSCCs are built from (ADR 0019). Unset: SSCC assignment answers `409 sscc-prefix-not-configured`; nothing else changes. A malformed value fails the boot. |
+| `SHIPPER_SSCC_EXTENSION_DIGIT` | `1` | no | SSCC extension digit, `1` to `9`. `0` is refused: receiving allocates with it. |
+| `SSCC_CLOSE_GATE` | `off` | no | `on`: closing a load refuses `shipping-unit-label-missing` while a loaded package of a receiver that requires a despatch advice has no SSCC. |
 | `ADDR` | `:8080` | no | Listen address of the REST API. |
 | `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` (or `warning`), `error`; any other value is `info`. Case-sensitive (lower case). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | no | OTLP/gRPC endpoint of the Collector, `host:port` or a full URL (`https://...` keeps TLS). **Empty = telemetry off**: no SDK is installed, no metric or span is exported, and logs lose nothing but their trace ids. |

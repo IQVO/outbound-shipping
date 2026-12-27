@@ -148,6 +148,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 
 	d.registerReadParityTools(server)
 	d.registerReviewTools(server)
+	d.registerDespatchTools(server)
 
 	addTool(server, &mcp.Tool{
 		Name: "loads_at_risk",

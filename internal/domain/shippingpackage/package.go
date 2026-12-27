@@ -1,6 +1,7 @@
 package shippingpackage
 
 import (
+	"slices"
 	"time"
 
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
@@ -44,6 +45,9 @@ type ShippingPackage struct {
 	state         State
 	missedFlagged bool
 	version       int64
+	sscc          string
+	lines         []Line
+	container     *Container
 	events        []Event
 }
 
@@ -60,6 +64,9 @@ type RehydrateParams struct {
 	State         State
 	MissedFlagged bool
 	Version       int64
+	SSCC          string
+	Lines         []Line
+	Container     *Container
 }
 
 // Rehydrate rebuilds a persisted package, validating every field, so a
@@ -80,6 +87,7 @@ func Rehydrate(p RehydrateParams) (*ShippingPackage, error) {
 		workUnitRef: p.WorkUnitRef, weightG: p.WeightG,
 		loadID: p.LoadID, stagingLoc: p.StagingLoc,
 		state: p.State, missedFlagged: p.MissedFlagged, version: p.Version,
+		sscc: p.SSCC, lines: slices.Clone(p.Lines), container: cloneContainer(p.Container),
 	}, nil
 }
 

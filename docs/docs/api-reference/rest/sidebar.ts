@@ -104,6 +104,62 @@ const sidebar: SidebarsConfig = {
     },
     {
       type: "category",
+      label: "Shipping units",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/shipping-units",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/assign-package-sscc",
+          label: "Assign the SSCC of a package",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/list-despatch-advices",
+          label: "List the despatch advices of a load",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/complete-despatch-advices",
+          label: "Complete the incomplete despatch advices of a load",
+          className: "api-method post",
+        },
+      ],
+    },
+    {
+      type: "category",
+      label: "Receivers",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/receivers",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/get-receiver-profile",
+          label: "Read a receiver profile",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/put-receiver-profile",
+          label: "Create or replace a receiver profile",
+          className: "api-method put",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/put-shipping-instructions",
+          label: "Name the receiver of a source order",
+          className: "api-method put",
+        },
+      ],
+    },
+    {
+      type: "category",
       label: "Sweeps",
       link: {
         type: "doc",

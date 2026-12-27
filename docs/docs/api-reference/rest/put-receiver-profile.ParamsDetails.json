@@ -1,0 +1,1 @@
+{"parameters":[{"name":"gln","in":"path","required":true,"description":"The receiver GLN (13 digits with check digit).","schema":{"type":"string","minLength":1,"maxLength":128}}]}

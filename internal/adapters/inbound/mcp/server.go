@@ -33,7 +33,7 @@ const (
 
 // instructions is what an MCP client is told about this server at initialize.
 const instructions = "Outbound shipping of the warehouse (read-only): read one load with get_load, page through loads " +
-	"with list_loads (site, state, operating date), read one bill of lading with get_bill_of_lading, see the loads whose cutoff is at risk with " +
+	"with list_loads (site, state, operating date), see a load's despatch advices with list_despatch_advices, read one bill of lading with get_bill_of_lading, see the loads whose cutoff is at risk with " +
 	"loads_at_risk (per site and cutoff: the open loads closing within the horizon, with their staged, loaded and " +
 	"missed package counts), and the packages that raised PackageMissedLoad with missed_loads. audit_load (L2) checks " +
 	"one load's bill of lading data against its package scans, trailer and carrier copy and returns coded findings " +
