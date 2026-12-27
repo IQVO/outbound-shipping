@@ -29,12 +29,14 @@ import (
 	"github.com/claudioed/outbound-shipping/internal/application/repository"
 	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
+	"github.com/claudioed/outbound-shipping/internal/testing/kafkatest"
 	"github.com/claudioed/outbound-shipping/internal/testing/pgtest"
 )
 
 func TestMain(m *testing.M) {
 	code := m.Run()
 	pgtest.Shutdown()
+	kafkatest.Shutdown()
 	os.Exit(code)
 }
 
