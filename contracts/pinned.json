@@ -36,6 +36,12 @@
       "repo": "IQVO/outbound-shipping",
       "path": "apis/asyncapi.yaml",
       "ref": "develop"
+    },
+    {
+      "local": "contracts/product-master.asyncapi.yaml",
+      "repo": "IQVO/product-master",
+      "path": "apis/asyncapi.yaml",
+      "ref": "develop"
     }
   ]
 }

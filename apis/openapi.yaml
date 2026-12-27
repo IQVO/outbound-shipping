@@ -49,6 +49,8 @@ servers:
     description: In-cluster (Kong route /api/outbound-shipping)
 
 tags:
+  - name: Pallets
+    description: Advisory pallet build plans (ADR 0020).
   - name: Packages
     description: >
       Package scans on the dock — stage, load and unload
@@ -620,6 +622,102 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /pallet-policies/{siteId}:
+    parameters:
+      - name: siteId
+        in: path
+        required: true
+        description: facility-layout site code.
+        schema:
+          $ref: '#/components/schemas/SiteId'
+    put:
+      operationId: putPalletPolicy
+      summary: Set a site's pallet policy
+      description: |
+        Creates or replaces the policy; a site without one plans no pallets (ADR 0020).
+      tags: [Pallets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PalletPolicyRequest'
+      responses:
+        '200':
+          description: The stored policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PalletPolicy'
+        '400':
+          description: "`invalid-pallet-policy`, or `bad-request` for a malformed body."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loads/{loadId}/pallet-plans:
+    parameters:
+      - $ref: '#/components/parameters/LoadId'
+    post:
+      operationId: buildPalletPlan
+      summary: Build the pallet plan of a load
+      description: |
+        Advisory: it changes neither the load nor its packages. PLANNED or LOADING loads only.
+      tags: [Pallets]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The new plan.
+          headers:
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PalletPlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/LoadNotFound'
+        '409':
+          description: "`pallet-policy-not-configured`, `load-state`, `concurrent-modification` or `idempotency-key-reused`."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loads/{loadId}/pallet-plans/latest:
+    parameters:
+      - $ref: '#/components/parameters/LoadId'
+    get:
+      operationId: getLatestPalletPlan
+      summary: Read the latest pallet plan of a load
+      description: |
+        The stored plan, with `stale: true` once its inputs changed.
+      tags: [Pallets]
+      x-pagination-exempt: view
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PalletPlan'
+        '404':
+          description: "`load-not-found` or `pallet-plan-not-found`."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /loads/{loadId}/despatch-advices:
     parameters:
       - $ref: '#/components/parameters/LoadId'
@@ -969,12 +1067,65 @@ components:
       required: [receiver_gln]
       properties:
         receiver_gln: {type: string, pattern: '^[0-9]{13}$'}
+        stop_sequence: {type: integer, minimum: 1, maximum: 9999, description: 'Stop on a multi-stop load (ADR 0020); absent is one stop.'}
     ShippingInstructions:
       type: object
       required: [source_order_id, receiver_gln]
       properties:
         source_order_id: {type: string}
         receiver_gln: {type: string}
+        stop_sequence: {type: integer, minimum: 1, maximum: 9999}
+    PalletPolicyRequest:
+      type: object
+      required: [base_length_mm, base_width_mm, max_height_mm, max_gross_weight_g, pallet_tare_g]
+      properties:
+        base_length_mm: {type: integer, minimum: 1, maximum: 20000, examples: [1200]}
+        base_width_mm: {type: integer, minimum: 1, maximum: 20000, examples: [1000]}
+        max_height_mm: {type: integer, minimum: 1, maximum: 20000, description: Height of the stacked units.}
+        max_gross_weight_g: {type: integer, minimum: 1, maximum: 100000000, description: Pallet tare included.}
+        pallet_tare_g: {type: integer, minimum: 0, maximum: 100000000}
+        default_max_load_on_top_g: {type: integer, minimum: 0, maximum: 100000000, default: 0}
+    PalletPolicy:
+      type: object
+      required: [site_id, base_length_mm, base_width_mm, max_height_mm, max_gross_weight_g, pallet_tare_g, default_max_load_on_top_g]
+      properties:
+        site_id: {type: string}
+        base_length_mm: {type: integer}
+        base_width_mm: {type: integer}
+        max_height_mm: {type: integer}
+        max_gross_weight_g: {type: integer}
+        pallet_tare_g: {type: integer}
+        default_max_load_on_top_g: {type: integer}
+    PalletPlan:
+      type: object
+      required: [load_id, site_id, version, planned_at, stale, pallets, unplaced]
+      properties:
+        load_id: {type: string}
+        site_id: {type: string}
+        version: {type: integer, minimum: 1}
+        planned_at: {type: string, format: date-time}
+        stale: {type: boolean, description: The inputs changed since the plan was built.}
+        pallets:
+          type: array
+          description: In loading order.
+          items:
+            type: object
+            required: [sequence, stop_sequence, height_mm, weight_g, package_ids, unclassified_package_ids]
+            properties:
+              sequence: {type: integer, minimum: 1}
+              stop_sequence: {type: integer, minimum: 1}
+              height_mm: {type: integer, minimum: 1}
+              weight_g: {type: integer, minimum: 0, description: Gross weight, tare included.}
+              package_ids: {type: array, description: From the bottom layer up., items: {type: string}}
+              unclassified_package_ids: {type: array, items: {type: string}}
+        unplaced:
+          type: array
+          items:
+            type: object
+            required: [package_id, reason]
+            properties:
+              package_id: {type: string}
+              reason: {type: string, enum: [NO_DIMENSIONS, TOO_LARGE, TOO_HEAVY]}
     DespatchAdvice:
       type: object
       required: [load_id, site_id, receiver_gln, trailer_id, departed_at, status, shipping_units, missing, version]

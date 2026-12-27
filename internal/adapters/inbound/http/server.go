@@ -38,6 +38,11 @@ type Server struct {
 	Instructions *usecases.PutShippingInstructions
 	Despatch     *usecases.CompleteDespatchAdvices
 
+	// Pallet build plans (ADR 0020).
+	PalletPolicy *usecases.PutPalletPolicy
+	BuildPallets *usecases.BuildPalletPlan
+	PalletPlans  *usecases.PalletPlanQuery
+
 	// Idempotency wraps every POST (the fleet Idempotency-Key middleware,
 	// Idempotency.Middleware, built by cmd/ over the Postgres adapters); nil
 	// leaves the routes unwrapped (handler unit tests only: cmd/ always
@@ -79,6 +84,8 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string) http.Handler 
 	r.Get("/bills-of-lading/{bolNumber}", s.handleGetBol)
 	r.Get("/reports/load-adherence", s.handleLoadAdherence)
 	r.Get("/loads/{loadId}/despatch-advices", s.handleListDespatchAdvices)
+	r.Get("/loads/{loadId}/pallet-plans/latest", s.handleLatestPalletPlan)
+	r.Put("/pallet-policies/{siteId}", s.handlePutPalletPolicy)
 	r.Get("/receiver-profiles/{gln}", s.handleGetReceiverProfile)
 	r.Put("/receiver-profiles/{gln}", s.handlePutReceiverProfile)
 	r.Put("/orders/{sourceOrderId}/shipping-instructions", s.handlePutShippingInstructions)
@@ -97,6 +104,7 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string) http.Handler 
 		r.Post("/missed-load-sweeps", s.handleMissedLoadSweep)
 		r.Post("/packages/{packageId}/sscc-assignments", s.handleAssignSSCC)
 		r.Post("/loads/{loadId}/despatch-advices", s.handleCompleteDespatchAdvices)
+		r.Post("/loads/{loadId}/pallet-plans", s.handleBuildPalletPlan)
 	})
 	return r
 }

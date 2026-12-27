@@ -31,6 +31,8 @@ func authorityMeta(level string) mcp.Meta { return mcp.Meta{authorityMetaKey: le
 // them over the Postgres adapters).
 type Deps struct {
 	Queries *usecases.Queries
+	// PalletPlans serves get_pallet_plan (ADR 0020).
+	PalletPlans *usecases.PalletPlanQuery
 }
 
 // --- tool inputs and views ---------------------------------------------------
@@ -149,6 +151,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 	d.registerReadParityTools(server)
 	d.registerReviewTools(server)
 	d.registerDespatchTools(server)
+	d.registerPalletTools(server)
 
 	addTool(server, &mcp.Tool{
 		Name: "loads_at_risk",

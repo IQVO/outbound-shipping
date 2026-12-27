@@ -58,7 +58,8 @@ func NewShippingInstructions(pool *pgxpool.Pool) *ShippingInstructions {
 func (r *ShippingInstructions) Get(ctx context.Context, order string) (receiverprofile.Instruction, bool, error) {
 	i := receiverprofile.Instruction{SourceOrderID: order}
 	err := queryFor(ctx, r.pool).QueryRow(ctx, `
-		SELECT receiver_gln FROM shipping_instructions WHERE source_order_id=$1`, order).Scan(&i.ReceiverGLN)
+		SELECT receiver_gln, stop_sequence FROM shipping_instructions WHERE source_order_id=$1`, order).
+		Scan(&i.ReceiverGLN, &i.StopSequence)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return receiverprofile.Instruction{}, false, nil
 	}
@@ -71,9 +72,9 @@ func (r *ShippingInstructions) Get(ctx context.Context, order string) (receiverp
 // Save implements ports.ShippingInstructions.
 func (r *ShippingInstructions) Save(ctx context.Context, i receiverprofile.Instruction) error {
 	_, err := queryFor(ctx, r.pool).Exec(ctx, `
-		INSERT INTO shipping_instructions (source_order_id, receiver_gln) VALUES ($1,$2)
-		ON CONFLICT (source_order_id) DO UPDATE SET receiver_gln=$2, updated_at=now()`,
-		i.SourceOrderID, i.ReceiverGLN)
+		INSERT INTO shipping_instructions (source_order_id, receiver_gln, stop_sequence) VALUES ($1,$2,$3)
+		ON CONFLICT (source_order_id) DO UPDATE SET receiver_gln=$2, stop_sequence=$3, updated_at=now()`,
+		i.SourceOrderID, i.ReceiverGLN, i.StopSequence)
 	if err != nil {
 		return fmt.Errorf("save shipping instruction: %w", err)
 	}

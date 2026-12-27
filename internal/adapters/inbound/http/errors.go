@@ -8,6 +8,7 @@ import (
 	"github.com/claudioed/outbound-shipping/internal/application/usecases"
 	"github.com/claudioed/outbound-shipping/internal/domain/billoflading"
 	"github.com/claudioed/outbound-shipping/internal/domain/outboundload"
+	"github.com/claudioed/outbound-shipping/internal/domain/palletpolicy"
 	"github.com/claudioed/outbound-shipping/internal/domain/receiverprofile"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared"
 	"github.com/claudioed/outbound-shipping/internal/domain/shared/gs1"
@@ -167,6 +168,12 @@ var problemCatalogue = []struct {
 	{repository.ErrReceiverProfileNotFound, newProblem(http.StatusNotFound, "receiver-profile-not-found", "Receiver profile not found", replayRetryable)},
 	{usecases.ErrShippingInstructionsFrozen, newProblem(http.StatusConflict, "shipping-instructions-frozen", "The order has shipped; its shipping instructions are frozen", replayFinal)},
 	{usecases.ErrShippingUnitLabelMissing, newProblem(http.StatusConflict, "shipping-unit-label-missing", "A shipping unit that needs an SSCC has none", replayRetryable)},
+
+	// Pallet build plans (ADR 0020).
+	{repository.ErrPalletPolicyNotFound, newProblem(http.StatusConflict, "pallet-policy-not-configured", "The site has no pallet policy", replayRetryable).withDetail("PUT /pallet-policies/{siteId} to enable pallet planning")},
+	{palletpolicy.ErrInvalidPolicy, newProblem(http.StatusBadRequest, "invalid-pallet-policy", "The pallet policy is invalid", replayFinal).withDetail("lengths are 1 to 20000 mm, weights at most 100000000 g, the gross weight above the tare")},
+	{repository.ErrPalletPlanNotFound, newProblem(http.StatusNotFound, "pallet-plan-not-found", "The load has no pallet build plan", replayRetryable)},
+	{receiverprofile.ErrInvalidStopSequence, newProblem(http.StatusBadRequest, "invalid-stop-sequence", "The stop sequence is invalid", replayFinal).withDetail("stop_sequence is an integer from 1 to 9999")},
 
 	// Concurrency.
 	{repository.ErrConcurrentModification, newProblem(http.StatusConflict, "concurrent-modification", "The resource was modified by another request; re-fetch the latest version and retry", replayRetryable)},

@@ -30,6 +30,8 @@ Commands:
 - `POST /missed-load-sweeps` — SweepMissedLoad (cron)
 - `POST /packages/{packageId}/sscc-assignments` — AssignSSCC (ADR 0019)
 - `POST /loads/{loadId}/despatch-advices` — CompleteDespatchAdvices
+- `POST /loads/{loadId}/pallet-plans` — BuildPalletPlan (ADR 0020)
+- `PUT /pallet-policies/{siteId}` — PutPalletPolicy
 - `PUT /receiver-profiles/{gln}` — ReceiverProfiles
 - `PUT /orders/{sourceOrderId}/shipping-instructions` — PutShippingInstructions
 
@@ -41,6 +43,7 @@ Queries:
 - `GET /bills-of-lading/{bolNumber}` — one BOL
 - `GET /reports/load-adherence` — adherence report
 - `GET /loads/{loadId}/despatch-advices` — the load's despatch advices
+- `GET /loads/{loadId}/pallet-plans/latest` — the latest pallet plan (`stale` when its inputs changed)
 - `GET /receiver-profiles/{gln}` — one receiver profile
 
 Every route MUST exist in `apis/openapi.yaml` (api-lint gate) and every

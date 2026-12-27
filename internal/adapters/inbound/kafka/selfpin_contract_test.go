@@ -21,11 +21,11 @@ import (
 // exactly the cross-product of the documented event names x the three
 // entities — a deliberate superset (the fold claims and ignores names an
 // entity never raises; analytics_consumer.go documents why), so the wire
-// documents 14 pairs while the grid routes 42.
+// documents far fewer pairs than the grid routes.
 func TestSelfPinMatchesTheProjectorGridBothWays(t *testing.T) {
 	doc := loadPin(t, selfPin)
 	handled := AnalyticsHandlers(ProjectorUseCases{}, discardLogger())
-	entities := []string{"outboundload", "shippingpackage", "billoflading", "despatchadvice"}
+	entities := []string{"outboundload", "shippingpackage", "billoflading", "despatchadvice", "palletbuildplan"}
 
 	documented := map[string]bool{}
 	for _, name := range doc.channelMessages(selfAnalyticsChannel) {
@@ -39,6 +39,17 @@ func TestSelfPinMatchesTheProjectorGridBothWays(t *testing.T) {
 		}
 		if _, ok := handled[eventType]; !ok {
 			t.Errorf("%s is documented on the analytics channel but the projector does not route it", eventType)
+		}
+		documented[eventType] = true
+	}
+
+	// A type this repo's own spec adds reaches the self-pin only after the
+	// merge (the pin is develop's), so the projector may already route it.
+	own := loadPin(t, ownSpec)
+	for _, name := range own.channelMessages(selfAnalyticsChannel) {
+		eventType, _ := own.resolve(own.Components.Messages[name].Payload)
+		if _, ok := handled[eventType]; !ok {
+			t.Errorf("%s is in apis/asyncapi.yaml but the projector does not route it", eventType)
 		}
 		documented[eventType] = true
 	}

@@ -28,7 +28,8 @@ everything=("${base[@]}"
   --set config.outboxIntervalMs=500 --set config.outboxBatch=50
   --set config.outboxMaxAttempts=5
   --set-string config.shipperGs1CompanyPrefix=4012345 --set-string config.shipperSsccExtensionDigit=2
-  --set-string config.ssccCloseGate=on)
+  --set-string config.ssccCloseGate=on
+  --set-string config.productConsumerGroup=outbound-shipping-product)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -95,6 +96,14 @@ done
 for bad in shipperGs1CompanyPrefix=123456 shipperGs1CompanyPrefix=40123x5 shipperSsccExtensionDigit=0 ssccCloseGate=yes; do
   if render "${base[@]}" --set-string "config.$bad" >/dev/null 2>&1; then fail "config.$bad must refuse to render"; fi
 done
+
+# Pallet planning (ADR 0020): the product consumer group renders only when set.
+if grep -q PRODUCT_CONSUMER_GROUP <<<"$api_deployment$configmap"; then fail "PRODUCT_CONSUMER_GROUP must not render by default"; fi
+pallet=(--set-string config.productConsumerGroup=outbound-shipping-product)
+pallet_cm="$(render "${base[@]}" "${pallet[@]}" --show-only templates/configmap.yaml)"
+pallet_dep="$(render "${base[@]}" "${pallet[@]}" --show-only templates/deployment.yaml)"
+grep -q '^  PRODUCT_CONSUMER_GROUP: "outbound-shipping-product"' <<<"$pallet_cm" || fail "PRODUCT_CONSUMER_GROUP is not rendered into the ConfigMap"
+[[ "$(env_value "$pallet_dep" PRODUCT_CONSUMER_GROUP)" == "outbound-shipping-product" ]] || fail "PRODUCT_CONSUMER_GROUP is not rendered into the Deployment"
 
 # --- the mcp component ---------------------------------------------------------
 render_all="$(render "${everything[@]}")"

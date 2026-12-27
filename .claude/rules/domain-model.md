@@ -67,3 +67,9 @@ appointment), `DockTrailer`, `RecordDoorWork`, `OnDeparture` (remember the
 departure; confirm a CLOSED load, or flag every unloaded package when it is
 still LOADING; `CloseLoad` then confirms from the remembered departure),
 `ApplyCptSchedule`, `ApplyLayout`, `ProjectBoard`; reads in `Queries`.
+
+## Pallet build plans (ADR 0020)
+
+`palletpolicy` (one per site; none = no planning) and `palletplan` (advisory,
+recomputable; never gates the dock). `BuildPalletPlan`, `PalletPlanQuery`,
+`PutPalletPolicy`, `ApplyProductFacts` (local product copy).

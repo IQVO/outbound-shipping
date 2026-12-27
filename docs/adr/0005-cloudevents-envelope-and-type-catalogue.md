@@ -59,6 +59,7 @@ own projector also folds every type from the analytics stream.
 | `com.warehouse.wms.outbound-shipping.shippingpackage.PackageMissedLoad` | a package missed its load (departure while LOADING, cutoff sweep, or re-run) | `{package_id, load_id, site_id, source_order_id, cutoff, detected_at, version}` | exception-management, order-management |
 | `com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingIssued` | the BOL is issued with the ship confirmation | `{bol_number, load_id, site_id, carrier, trailer_id, seal_number, package_count, total_weight_g, issued_at, version}` | analytics only |
 | `com.warehouse.wms.outbound-shipping.despatchadvice.DespatchAdviceIssued` | a despatch advice is complete after departure (added by [ADR 0019](0019-shipping-unit-identity-receiver-profiles-despatch-advice.md)) | `{load_id, site_id, receiver_gln, trailer_id, departed_at, shipping_units, version}` | none yet |
+| `com.warehouse.wms.outbound-shipping.palletbuildplan.PalletBuildPlanned` | a pallet build plan is built (added by [ADR 0020](0020-pallet-build-plans-and-load-sequence.md)) | `(load_id, site_id, pallets, unplaced, version)` | none yet |
 | `com.warehouse.wms.outbound-shipping.billoflading.BillOfLadingVoided` | an issued BOL is voided | `{bol_number, load_id, site_id, reason, voided_at, version}` | analytics only |
 
 Payload rules:

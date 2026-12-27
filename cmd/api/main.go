@@ -17,6 +17,8 @@
 //	CPT_CONSUMER_GROUP            REQUIRED. cpt topic consumer group
 //	LAYOUT_CONSUMER_GROUP         REQUIRED. layout topic consumer group
 //	ANALYTICS_CONSUMER_GROUP      REQUIRED. projector's consumer group
+//	PRODUCT_CONSUMER_GROUP        product-master topic consumer group (ADR 0020);
+//	                              empty = the consumer is not started
 //	ADDR                          listen address (default :8080)
 //	LOG_LEVEL                     debug | info | warn (or warning) | error (default info)
 //	OTEL_EXPORTER_OTLP_ENDPOINT   OTLP/gRPC Collector (host:port or URL); empty = telemetry off

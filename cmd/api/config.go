@@ -31,6 +31,10 @@ type config struct {
 	OutboxMaxAttempt int
 
 	Shipper shipperConfig
+
+	// ProductGroup is PRODUCT_CONSUMER_GROUP; empty = the product-master
+	// consumer is not started (ADR 0020).
+	ProductGroup string
 }
 
 // groupVars are the required consumer-group variables; the composition root
@@ -67,6 +71,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	var problems []error
 	c := config{
 		DatabaseURL:      getenv("DATABASE_URL"),
+		ProductGroup:     getenv("PRODUCT_CONSUMER_GROUP"),
 		Addr:             or("ADDR", ":8080"),
 		LogLevel:         or("LOG_LEVEL", "info"),
 		ServiceName:      or("OTEL_SERVICE_NAME", inboundhttp.DefaultServiceName),

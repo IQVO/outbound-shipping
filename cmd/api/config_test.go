@@ -60,3 +60,12 @@ func TestLoadConfigOtherIntsStayPositiveOnly(t *testing.T) {
 		t.Fatalf("batch=%d interval=%v, want 100 / 250ms", cfg.OutboxBatch, cfg.OutboxInterval)
 	}
 }
+
+func TestLoadConfigProductGroupIsOptional(t *testing.T) {
+	for _, group := range []string{"", "outbound-shipping-product"} {
+		cfg, err := loadConfig(requiredEnv(map[string]string{"PRODUCT_CONSUMER_GROUP": group}))
+		if err != nil || cfg.ProductGroup != group {
+			t.Fatalf("group %q: %q %v", group, cfg.ProductGroup, err)
+		}
+	}
+}

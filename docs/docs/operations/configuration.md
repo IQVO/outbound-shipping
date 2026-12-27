@@ -28,6 +28,7 @@ Integer variables of `cmd/api` are read with one rule: a value that is not a num
 | `ANALYTICS_CONSUMER_GROUP` | none | yes | Consumer group of the service's own projector consumer (`warehouse.outbound-shipping.analytics`). |
 | `SHIPPER_GS1_COMPANY_PREFIX` | none | no | GS1 company prefix (7 to 10 digits) the SSCCs are built from (ADR 0019). Unset: SSCC assignment answers `409 sscc-prefix-not-configured`; nothing else changes. A malformed value fails the boot. |
 | `SHIPPER_SSCC_EXTENSION_DIGIT` | `1` | no | SSCC extension digit, `1` to `9`. `0` is refused: receiving allocates with it. |
+| `PRODUCT_CONSUMER_GROUP` | none | no | Consumer group of the product-master copy used by pallet planning (ADR 0020); empty = the consumer is not started. A new group reads from the earliest offset. |
 | `SSCC_CLOSE_GATE` | `off` | no | `on`: closing a load refuses `shipping-unit-label-missing` while a loaded package of a receiver that requires a despatch advice has no SSCC. |
 | `ADDR` | `:8080` | no | Listen address of the REST API. |
 | `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` (or `warning`), `error`; any other value is `info`. Case-sensitive (lower case). |

@@ -45,6 +45,8 @@ type wiredPolicies struct {
 	applyCpt    *usecases.ApplyCptSchedule
 	applyLayout *usecases.ApplyLayout
 	project     *usecases.ProjectBoard
+	// applyProduct feeds the product copy (ADR 0020).
+	applyProduct *usecases.ApplyProductFacts
 }
 
 // closer lets close() release the pool without importing pgxpool here.
@@ -120,6 +122,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*application, e
 	})
 	wireShipping(srv, shippingDeps{adapters: shipping, cfg: cfg.Shipper, uow: uow, loads: loads, pkgs: pkgs, confirmer: confirmer, clock: clock})
 
+	wirePallets(srv, &policies, palletDeps{pool: pool, intake: intake, uow: uow, loads: loads, pkgs: pkgs, instructions: shipping.instructions, sink: sink, clock: clock})
 	consumers := startConsumers(cfg, logger, policies)
 	purge := startIdempotencyPurge(idemStore, logger)
 	relaySink, relay := startRelay(cfg, outboxRepo, logger)
