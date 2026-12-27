@@ -25,7 +25,7 @@ import (
 func TestSelfPinMatchesTheProjectorGridBothWays(t *testing.T) {
 	doc := loadPin(t, selfPin)
 	handled := AnalyticsHandlers(ProjectorUseCases{}, discardLogger())
-	entities := []string{"outboundload", "shippingpackage", "billoflading"}
+	entities := []string{"outboundload", "shippingpackage", "billoflading", "despatchadvice"}
 
 	documented := map[string]bool{}
 	for _, name := range doc.channelMessages(selfAnalyticsChannel) {

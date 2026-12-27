@@ -44,17 +44,18 @@ type ProjectorUseCases struct {
 
 // AnalyticsHandlers maps every own event type to the projector use case.
 // Types the fold does not act on (LoadDoorAssigned, LoadDoorUnassigned, LoadingStarted,
-// PackageUnloaded, BillOfLading*) are still claimed and folded, then ignored
+// PackageUnloaded, BillOfLading*, DespatchAdviceIssued) are still claimed and folded, then ignored
 // inside the use case — the board keeps them for future folds.
 func AnalyticsHandlers(uc ProjectorUseCases, logger *slog.Logger) map[string]HandlerFunc {
 	logger = defaultLogger(logger)
 	handlers := map[string]HandlerFunc{}
-	for _, entity := range []string{"outboundload", "shippingpackage", "billoflading"} {
+	for _, entity := range []string{"outboundload", "shippingpackage", "billoflading", "despatchadvice"} {
 		for _, name := range []string{
 			"LoadPlanned", "LoadDoorAssigned", "LoadDoorUnassigned", "LoadingStarted", "LoadClosed",
 			"LoadReopened", "LoadCancelled", "ShipmentConfirmed",
 			"PackageStaged", "PackageLoaded", "PackageUnloaded",
 			"PackageMissedLoad", "BillOfLadingIssued", "BillOfLadingVoided",
+			"DespatchAdviceIssued",
 		} {
 			eventType := analyticsTypePrefix + entity + "." + name
 			handlers[eventType] = projectorHandler(uc, entity, name, logger)
