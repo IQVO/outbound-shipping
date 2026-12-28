@@ -210,11 +210,12 @@ jobs:
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
       # Every domain package (all class-A aggregates: outboundload, shippingpackage,
-      # billoflading; plus shared and loadreview), one at a time. Keep the list equal
+      # billoflading; plus shared, loadreview, despatchadvice, receiverprofile,
+      # palletplan and palletpolicy), one at a time. Keep the list equal
       # to MUTATION_FAST_PKGS in the Makefile (MUTATION.md).
       - name: Mutation testing (fast subset — every domain package)
         run: |
-          for pkg in shared outboundload shippingpackage billoflading loadreview; do
+          for pkg in shared outboundload shippingpackage billoflading loadreview despatchadvice receiverprofile palletplan palletpolicy; do
             echo "gremlins: ./internal/domain/$pkg"
             gremlins unleash "./internal/domain/$pkg" || exit 1
           done

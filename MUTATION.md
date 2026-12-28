@@ -8,7 +8,7 @@
 
 | Gate | Where | What |
 |---|---|---|
-| `mutation-fast` (blocking, every PR and push) | `.github/workflows/ci.yml` | `gremlins unleash` on EACH domain package, one at a time, the first failing package fails the job: `shared outboundload shippingpackage billoflading loadreview`; `timeout-minutes: 30` |
+| `mutation-fast` (blocking, every PR and push) | `.github/workflows/ci.yml` | `gremlins unleash` on EACH domain package, one at a time, the first failing package fails the job: `shared outboundload shippingpackage billoflading loadreview despatchadvice receiverprofile palletplan palletpolicy`; `timeout-minutes: 30` |
 | `make mutation` | `Makefile` (`MUTATION_FAST_PKGS`) | the same list and loop, locally |
 | `mutation` (weekly, `harness:red` issue) | `.github/workflows/ci.yml` | `gremlins unleash ./internal/domain` (`make mutation-full`) |
 
@@ -33,6 +33,15 @@ branch.
 | `billoflading` | 27 / 0 / 0 | 100% / 100% | 27 / 0 / 0 | 100% / 100% |
 | `loadreview` | 88 / 0 / 0 | 100% / 100% | 88 / 0 / 0 | 100% / 100% |
 
-Every package passes the 99/99 gate before and after; none is left out of the loop, no equivalent mutant is
+Added to the loop later, measured the same way on origin/develop (254232f) with no test change needed:
+
+| Package | Killed / lived / not covered | Efficacy / mutant coverage |
+|---|---|---|
+| `despatchadvice` | 20 / 0 / 0 | 100% / 100% |
+| `receiverprofile` | 9 / 0 / 0 | 100% / 100% |
+| `palletplan` | 66 / 0 / 0 | 100% / 100% |
+| `palletpolicy` | 15 / 0 / 0 | 100% / 100% |
+
+Every package passes the 99/99 gate; none is left out of the loop, no equivalent mutant is
 recorded. (The `.gremlins.yaml` comment dated 2026-11-15 lists 52 mutants for `outboundload`; today's code
 yields 57, all killed.)
