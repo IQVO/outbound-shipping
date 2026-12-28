@@ -5,10 +5,12 @@ subdomain `wms`, ADR 0001) of the `warehouse-systems` fleet (GitHub org
 `IQVO`, Go module `github.com/claudioed/outbound-shipping`). It gets every
 manifested package onto the right load before its cutoff, proves what left on
 which trailer, and tells the fleet that an order has actually shipped. It owns
-the `OutboundLoad`, `ShippingPackage` and `BillOfLading` aggregates. It does
-no transportation management (rating, tendering), no pallets or master BOL,
-and no automated loading (ADR 0001). Three binaries: `cmd/api` (REST `:8080`,
-six Kafka consumers, the in-process outbox relay), `cmd/mcp` (read-only MCP
+the `OutboundLoad`, `ShippingPackage` and `BillOfLading` aggregates, plus
+SSCC identity, receiver profiles and the despatch advice (ADR 0019) and pallet
+policies and build plans (ADR 0020, advisory). It does no transportation
+management (rating, tendering), no master BOL and no automated loading (ADR
+0001). Three binaries: `cmd/api` (REST `:8080`,
+six Kafka consumers, a seventh for product-master when `PRODUCT_CONSUMER_GROUP` is set, the in-process outbox relay), `cmd/mcp` (read-only MCP
 `:8090`, needs only `DATABASE_URL`) and `cmd/a2a` (read-only A2A agent `:8093`, ADR 0013: skills
 `shipment_status` and `cutoff_risk`, needs `DATABASE_URL` and `A2A_AGENT_URL`). Status: built on `develop`, not deployed:
 there is no Helm chart and no warehouse-infra entry yet
@@ -24,7 +26,8 @@ there is no Helm chart and no warehouse-infra entry yet
    consumed (structured mode, no flat envelope, no envelope toggle). Build and
    decode ONLY through `internal/adapters/kafka/cloudevents/`; `type` is
    `com.warehouse.wms.outbound-shipping.<entity>.<EventName>` (`<entity>` one
-   of `outboundload`, `shippingpackage`, `billoflading`), `source`
+   of `outboundload`, `shippingpackage`, `billoflading`, `despatchadvice`,
+   `palletbuildplan`), `source`
    `/warehouse/outbound-shipping`, key = aggregate id. Every type goes to BOTH
    `warehouse.outbound-shipping.events` and `warehouse.outbound-shipping.analytics`
    under one `id`. Every payload carries the aggregate `version` after the
@@ -51,12 +54,13 @@ there is no Helm chart and no warehouse-infra entry yet
    appointments and yard facts are event-fed local copies. There is no HTTP
    client to another service; no `retailnetwork.*` topic is consumed or
    produced (network-fulfillment is the only channel to the network, ADR 0004).
-7. **The yard and dock contracts are pinned** (ADR 0006, 0007): `contracts/yard-management.asyncapi.yaml`
-   and `contracts/dock-scheduling.asyncapi.yaml` are copies of the producers' `develop` specs listed in `contracts/pinned.json`;
+7. **The yard and dock contracts are pinned** (ADR 0006, 0007): `contracts/yard-management.asyncapi.yaml`,
+   `contracts/dock-scheduling.asyncapi.yaml`, `contracts/product-master.asyncapi.yaml` and the other specs there are copies of the producers' `develop` specs listed in `contracts/pinned.json`;
    the `pinned-contracts` job fails when it drifts. Re-copy it, never edit it.
 8. **Consumers**: group ids only from env vars (`FULFILLMENT_`, `DOCK_`,
    `YARD_`, `CPT_`, `LAYOUT_`, `ANALYTICS_CONSUMER_GROUP`;
-   `TestKafkaConsumerGroupNeverHardcodedInline`); dedupe on the CloudEvents
+   `TestKafkaConsumerGroupNeverHardcodedInline`; `PRODUCT_CONSUMER_GROUP` is
+   optional, unset = no product-master copy); dedupe on the CloudEvents
    `id`; poison goes to `<topic>.dlq` with a cancellation guard
    (`TestDeadLetterCallsGuardCancellation`).
 9. **Every POST is behind the `Idempotency-Key` middleware**; errors are RFC
@@ -84,8 +88,10 @@ make harness-test # unit tests of the agent hooks and red-issue loop
 ```
 
 Run locally: `DATABASE_URL=... KAFKA_BROKERS=... <the six *_CONSUMER_GROUP
-vars> go run ./cmd/api`; `DATABASE_URL=... go run ./cmd/mcp`. Every variable:
-`docs/docs/operations/configuration.md`.
+vars> go run ./cmd/api`; `DATABASE_URL=... go run ./cmd/mcp`. SSCC
+assignment needs `SHIPPER_GS1_COMPANY_PREFIX` (no default;
+`SHIPPER_SSCC_EXTENSION_DIGIT` defaults to 1); `SSCC_CLOSE_GATE=off|on` defaults
+to off. Every variable: `docs/docs/operations/configuration.md`.
 
 ## Where things are written down (read before editing the matching area)
 
